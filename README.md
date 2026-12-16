@@ -42,6 +42,19 @@ Package lives in `src/base/` (ament_python). Nodes:
 `safety_node`, `motor_bridge`, `mission_node`, `reasoner_node`,
 `sensors_node`, `bench` — all `ros2 run base <name>`.
 
+## Teleop (PS3)
+
+```bash
+sudo apt install ros-jazzy-joy ros-jazzy-teleop-twist-joy
+ros2 launch base base.launch.py      # safety + motors, terminal 1
+ros2 launch base teleop.launch.py    # PS3, terminal 2
+```
+
+Hold L2 (deadman) + left stick drives, L1 turbo, release stops.
+Teleop publishes `cmd_vel_raw`, safety still vetoes. Verify indices
+first: `ros2 topic echo /joy`. Pan-tilt/D-pad/photo/LED buttons from
+ERIC are not ported yet.
+
 ## Status
 
 Steps 1-6 code done, hardware verify pending. See `docs/ROADMAP.md`.

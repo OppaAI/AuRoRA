@@ -1,0 +1,17 @@
+# PS3 teleop via teleop_twist_joy. Based on shipped ps3 config.
+# Conservative bench scales: ERIC 0.2/0.4/0.6 were fractions, not m/s.
+# Verify axis/button indices with `ros2 topic echo /joy` before trusting.
+teleop_twist_joy_node:
+  ros__parameters:
+    axis_linear:
+      x: 1            # left stick vertical
+    scale_linear:
+      x: 0.2
+    scale_linear_turbo:
+      x: 0.4
+    axis_angular:
+      yaw: 0          # left stick horizontal
+    scale_angular:
+      yaw: 0.5
+    enable_button: 6        # L2 deadman: hold to move, release stops
+    enable_turbo_button: 4  # L1 turbo

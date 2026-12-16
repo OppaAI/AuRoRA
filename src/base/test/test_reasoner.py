@@ -1,4 +1,4 @@
-from aurora_robot.reasoner_core import validate_suggestion
+from base.reasoner_core import validate_suggestion
 def test_valid_go():
     assert validate_suggestion('{"action":"go","place":"kitchen","reason":"clear"}',{"kitchen"})["action"]=="go"
 def test_velocity_rejected():

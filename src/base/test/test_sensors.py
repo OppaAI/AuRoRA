@@ -1,4 +1,4 @@
-from aurora_robot.sensors_core import SensorState, person_or_cat
+from base.sensors_core import SensorState, person_or_cat
 def test_scan_nearest_and_stale():
     s=SensorState(); s.update_scan([2.0,float('inf'),0.4,0.0],now=100.0)
     assert s.nearest_m==0.4 and s.fresh(now=100.4) and not s.fresh(now=101.0)

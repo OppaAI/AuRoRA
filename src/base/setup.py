@@ -3,7 +3,7 @@ from glob import glob
 
 from setuptools import find_packages, setup
 
-package_name = "aurora_robot"
+package_name = "base"
 
 setup(
     name=package_name,
@@ -28,12 +28,12 @@ setup(
     license="AGPL-3.0",
     entry_points={
         "console_scripts": [
-            "safety_node = aurora_robot.safety_node:main",
-            "motor_bridge = aurora_robot.motor_bridge:main",
-            "mission_node = aurora_robot.mission_node:main",
-            "reasoner_node = aurora_robot.reasoner_node:main",
-            "sensors_node = aurora_robot.sensors_node:main",
-            "bench = aurora_robot.bench:main",
+            "safety_node = base.safety_node:main",
+            "motor_bridge = base.motor_bridge:main",
+            "mission_node = base.mission_node:main",
+            "reasoner_node = base.reasoner_node:main",
+            "sensors_node = base.sensors_node:main",
+            "bench = base.bench:main",
         ],
     },
 )

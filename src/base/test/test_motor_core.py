@@ -1,6 +1,6 @@
 import sys, pathlib, json
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
-from aurora_robot.motor_core import STOP_COMMAND, motor_command, track_speeds
+from base.motor_core import STOP_COMMAND, motor_command, track_speeds
 
 
 def test_straight():

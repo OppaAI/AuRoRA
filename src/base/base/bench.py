@@ -1,6 +1,6 @@
 """Bench motor bridge: wheels off ground. Sim by default.
 
-Usage: python -m aurora_robot.bench [--port /dev/ttyTHS1] [--live]
+Usage: python -m base.bench [--port /dev/ttyTHS1] [--live]
 Without --live nothing is sent to hardware. E-stop always available.
 """
 import argparse, sys, time

@@ -20,7 +20,7 @@ if rclpy:
             if mission_path is None:
                 from ament_index_python.packages import get_package_share_directory
                 mission_path = str(pathlib.Path(
-                    get_package_share_directory("aurora_robot"))
+                    get_package_share_directory("base"))
                     / "missions" / "home.yaml")
             super().__init__("mission_node")
             self.steps=plan_steps(load_mission(mission_path)); self.i=0

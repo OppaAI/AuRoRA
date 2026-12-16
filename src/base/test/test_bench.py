@@ -1,6 +1,6 @@
-from aurora_robot.bench import CHECKLIST, run
-from aurora_robot.motor_core import STOP_COMMAND
-from aurora_robot.odom import parse_odom
+from base.bench import CHECKLIST, run
+from base.motor_core import STOP_COMMAND
+from base.odom import parse_odom
 
 def test_odom_parse():
     o = parse_odom('{"T":1001,"L":0.1,"R":-0.2}')

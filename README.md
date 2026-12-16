@@ -34,13 +34,13 @@ return to dock.
 ```bash
 colcon build --symlink-install
 source install/setup.bash
-ros2 launch aurora_robot aurora.launch.py
-ros2 run aurora_robot bench          # sim; --live drives tracks
+ros2 launch base base.launch.py
+ros2 run base bench          # sim; --live drives tracks
 ```
 
-Package lives in `src/aurora_robot/` (ament_python). Nodes:
+Package lives in `src/base/` (ament_python). Nodes:
 `safety_node`, `motor_bridge`, `mission_node`, `reasoner_node`,
-`sensors_node`, `bench` — all `ros2 run aurora_robot <name>`.
+`sensors_node`, `bench` — all `ros2 run base <name>`.
 
 ## Status
 

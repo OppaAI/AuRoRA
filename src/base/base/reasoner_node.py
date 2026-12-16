@@ -1,5 +1,5 @@
 """Cosmos3-Edge reasoner (Embedl, 88 tok/s Orin Nano measured).
-TODO wire Embedl runtime endpoint; config in share/aurora_robot/config/reasoner.yaml.
+TODO wire Embedl runtime endpoint; config in share/base/config/reasoner.yaml.
 Suggests goals only, never publishes velocity."""
 from .reasoner_core import build_prompt, validate_suggestion
 class Reasoner:

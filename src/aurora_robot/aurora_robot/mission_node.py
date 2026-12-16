@@ -16,7 +16,12 @@ try:
 except ImportError: rclpy=None
 if rclpy:
     class MissionNode(Node):
-        def __init__(self, mission_path="missions/home.yaml"):
+        def __init__(self, mission_path=None):
+            if mission_path is None:
+                from ament_index_python.packages import get_package_share_directory
+                mission_path = str(pathlib.Path(
+                    get_package_share_directory("aurora_robot"))
+                    / "missions" / "home.yaml")
             super().__init__("mission_node")
             self.steps=plan_steps(load_mission(mission_path)); self.i=0
             self.client=ActionClient(self,NavigateToPose,"navigate_to_pose")

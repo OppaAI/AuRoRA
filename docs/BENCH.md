@@ -3,8 +3,8 @@
 Code done, hardware verify pending — nobody has run this on the robot yet.
 
 ```bash
-python -m aurora_robot.bench            # sim, prints commands only
-python -m aurora_robot.bench --live     # checklist + YES gate, drives tracks
+ros2 run aurora_robot bench            # sim, prints commands only
+ros2 run aurora_robot bench --live     # checklist + YES gate, drives tracks
 ```
 
 Wheels off ground first. E-stop is sent before any motion and after

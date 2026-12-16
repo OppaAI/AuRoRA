@@ -29,6 +29,19 @@ this time with ROS 2 instead of a hand-rolled loop.
 Drive to a named room, avoid furniture, stop for a person or cat,
 return to dock.
 
+## Build (ROS 2 Jazzy)
+
+```bash
+colcon build --symlink-install
+source install/setup.bash
+ros2 launch aurora_robot aurora.launch.py
+ros2 run aurora_robot bench          # sim; --live drives tracks
+```
+
+Package lives in `src/aurora_robot/` (ament_python). Nodes:
+`safety_node`, `motor_bridge`, `mission_node`, `reasoner_node`,
+`sensors_node`, `bench` — all `ros2 run aurora_robot <name>`.
+
 ## Status
 
 Steps 1-6 code done, hardware verify pending. See `docs/ROADMAP.md`.

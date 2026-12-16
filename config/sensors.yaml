@@ -1,0 +1,5 @@
+# TODO verify on Jetson: D500 driver + depthai_ros topic names/frames
+lidar: {topic: /scan, frame: lidar_link, model: D500}
+oakd: {depth_topic: /oakd/depth, image_topic: /oakd/image,
+       detections_topic: /oakd/detections, frame: oakd_link, yolo_on_vpu: true}
+safety: {max_sensor_age_s: 0.5, stop_m: 0.30, slow_m: 0.60}

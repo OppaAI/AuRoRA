@@ -3,6 +3,7 @@
 ERIC thresholds: hard stop < 0.30 m, slow < 0.60 m.
 Stale or missing sensor data means stop.
 """
+import math
 from dataclasses import dataclass
 
 STOP_M = 0.30
@@ -28,3 +29,31 @@ def gate(cmd: Velocity, nearest_m: float | None,
         scale = (nearest_m - STOP_M) / (SLOW_M - STOP_M)
         return Velocity(cmd.linear_x * scale, cmd.angular_z)
     return cmd
+
+
+FRONT_ARC_HALF_RAD = math.radians(45.0)
+
+
+def nearest_in_front_arc(ranges, angle_min, angle_increment,
+                         range_min=0.0, range_max=float("inf"),
+                         half_arc_rad=FRONT_ARC_HALF_RAD):
+    """Nearest valid range within +/-half_arc of straight ahead (angle 0).
+
+    Ranges behind/beside the robot must not stop forward motion.
+    Invalid readings (0, inf, nan, outside sensor range) are ignored.
+    Returns None when the arc has no valid reading.
+    """
+    best = None
+    for i, r in enumerate(ranges):
+        if r is None or not math.isfinite(r):
+            continue
+        if r < range_min or r > range_max or r <= 0:
+            continue
+        angle = angle_min + i * angle_increment
+        # Normalize to [-pi, pi] so 350deg counts as -10deg (front).
+        angle = (angle + math.pi) % (2 * math.pi) - math.pi
+        if abs(angle) > half_arc_rad:
+            continue
+        if best is None or r < best:
+            best = r
+    return best

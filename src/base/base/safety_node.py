@@ -1,7 +1,7 @@
 """ROS 2 safety node: cmd_vel_raw -> gate -> cmd_vel_safe.
 
-Stub skeleton: subscribes LaserScan, tracks nearest range in the
-front arc. TODO depth input, full arc handling.
+Subscribes LaserScan, tracks nearest range in the front arc
+(+/-45 deg). TODO depth input.
 """
 try:
     import rclpy
@@ -11,7 +11,7 @@ try:
 except ImportError:  # allows import in tests without ROS
     rclpy = None
 
-from .safety_core import Velocity, gate
+from .safety_core import Velocity, gate, nearest_in_front_arc
 
 if rclpy:
 
@@ -25,8 +25,9 @@ if rclpy:
             self.create_subscription(Twist, "cmd_vel_raw", self.on_cmd, 10)
 
         def on_scan(self, msg):
-            ranges = [r for r in msg.ranges if r > 0]
-            self.nearest = min(ranges) if ranges else None
+            self.nearest = nearest_in_front_arc(
+                msg.ranges, msg.angle_min, msg.angle_increment,
+                msg.range_min, msg.range_max)
             self.scan_time = self.get_clock().now()
 
         def on_cmd(self, msg):

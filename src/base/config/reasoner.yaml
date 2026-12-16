@@ -1,5 +1,5 @@
 model: Cosmos3-Edge reasoner 2.4B
 runtime: embedl
 measured_tok_s_orin_nano: 88
-endpoint: TODO  # Embedl local endpoint on Jetson
+endpoint_env: REASONER_ENDPOINT  # Embedl local HTTP endpoint on Jetson
 output: goal suggestion JSON only, never velocity

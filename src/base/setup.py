@@ -34,6 +34,8 @@ setup(
             "reasoner_node = base.reasoner_node:main",
             "sensors_node = base.sensors_node:main",
             "bench = base.bench:main",
+            "speech_node = base.speech_node:main",
+            "pantilt_node = base.pantilt_node:main",
         ],
     },
 )

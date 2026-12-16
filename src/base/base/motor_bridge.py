@@ -9,10 +9,12 @@ try:
     import rclpy
     from rclpy.node import Node
     from geometry_msgs.msg import Twist
+    from std_msgs.msg import String
 except ImportError:
     rclpy = None
 
-from .motor_core import STOP_COMMAND, motor_command, track_speeds
+from .motor_core import (STOP_COMMAND, forwardable_esp32_cmd,
+                         motor_command, track_speeds)
 
 log = logging.getLogger("aurora.motor_bridge")
 SERIAL_PORT = "/dev/ttyTHS1"
@@ -55,9 +57,21 @@ if rclpy:
             self.link = MotorLink()
             self.create_subscription(Twist, "cmd_vel_safe",
                                      self.on_cmd, 10)
+            # Pan-tilt servo etc: this node is the only UART opener,
+            # other nodes ask here instead of opening /dev/ttyTHS1.
+            self.create_subscription(String, "esp32_cmd",
+                                     self.on_esp32_cmd, 10)
 
         def on_cmd(self, msg):
             self.link.drive(msg.linear.x, msg.angular.z)
+
+        def on_esp32_cmd(self, msg):
+            data = forwardable_esp32_cmd(msg.data)
+            if data is None:
+                self.get_logger().warning(
+                    "esp32_cmd rejected (not forwardable): %s", msg.data[:80])
+                return
+            self.link.send(data)
 
 
 def main():

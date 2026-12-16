@@ -1,8 +1,14 @@
-"""Launch safety + motor bridge. Nav2/SLAM added at roadmap step 3-4."""
+"""Launch safety + motor bridge + sensors, speech, pan-tilt.
+
+speech:=false / pantilt:=false to opt out. Nav2/SLAM roadmap step 3-4.
+"""
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
@@ -10,10 +16,18 @@ def generate_launch_description():
     share = get_package_share_directory("base")
     sensors = os.path.join(share, "config", "sensors.yaml")
     return LaunchDescription([
+        DeclareLaunchArgument("speech", default_value="true"),
+        DeclareLaunchArgument("pantilt", default_value="true"),
         Node(package="base", executable="safety_node",
              name="safety_node"),
         Node(package="base", executable="motor_bridge",
              name="motor_bridge"),
         Node(package="base", executable="sensors_node",
              name="sensors_node", parameters=[sensors]),
+        Node(package="base", executable="speech_node",
+             name="speech_node",
+             condition=IfCondition(LaunchConfiguration("speech"))),
+        Node(package="base", executable="pantilt_node",
+             name="pantilt_node",
+             condition=IfCondition(LaunchConfiguration("pantilt"))),
     ])

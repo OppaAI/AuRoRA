@@ -20,3 +20,19 @@ def motor_command(left: float, right: float) -> bytes:
 
 
 STOP_COMMAND = motor_command(0.0, 0.0)
+
+
+# ESP32 commands other nodes may ask motor_bridge (sole UART owner) to
+# forward. Servo only: T=1 motors must go through safety, never here.
+FORWARDABLE_T = {133}
+
+
+def forwardable_esp32_cmd(text):
+    """Validate an esp32_cmd JSON string. Returns bytes or None."""
+    try:
+        data = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict) or data.get("T") not in FORWARDABLE_T:
+        return None
+    return (json.dumps(data) + "\n").encode()

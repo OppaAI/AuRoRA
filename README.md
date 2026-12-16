@@ -31,5 +31,4 @@ return to dock.
 
 ## Status
 
-Skeleton. Nodes marked stub are not hardware-verified yet.
-See `docs/ROADMAP.md`.
+Steps 1-6 code done, hardware verify pending. See `docs/ROADMAP.md`.

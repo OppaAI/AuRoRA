@@ -1,0 +1,15 @@
+name: "Home patrol"
+description: "Milestone 1 example. Coordinates TODO after mapping."
+places:
+  dock: {x: 0.0, y: 0.0, yaw: 0.0}
+  kitchen: {x: 2.0, y: 0.0, yaw: 0.0}
+  living_room: {x: 0.0, y: 2.0, yaw: 1.57}
+steps:
+  - go: kitchen
+  - wait: 5
+  - go: living_room
+  - wait: 5
+  - go: dock
+rules:
+  - stop for person or cat
+  - safety node overrides everything

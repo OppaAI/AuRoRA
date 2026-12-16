@@ -1,0 +1,10 @@
+[project]
+name = "aurora-robot"
+version = "0.1.0"
+description = "AuRoRA home robot: ROS 2 Nav2 body, brain later"
+requires-python = ">=3.11"
+dependencies = ["pyyaml", "pyserial"]
+
+[project.scripts]
+safety_node = "aurora_robot.safety_node:main"
+motor_bridge = "aurora_robot.motor_bridge:main"

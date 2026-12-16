@@ -1,0 +1,8 @@
+# SLAM Toolbox params placeholder. Tune on hardware, roadmap step 3.
+slam_toolbox:
+  ros__parameters:
+    mode: mapping
+    map_frame: map
+    odom_frame: odom
+    base_frame: base_link
+    scan_topic: /scan

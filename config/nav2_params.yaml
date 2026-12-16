@@ -1,0 +1,8 @@
+# Nav2 params placeholder. Tune on hardware, roadmap step 4.
+controller_server:
+  ros__parameters:
+    controller_frequency: 10.0
+    FollowPath:
+      plugin: "dwb_core::DWBLocalPlanner"
+      max_vel_x: 0.30
+      max_vel_theta: 0.8

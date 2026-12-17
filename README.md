@@ -142,3 +142,59 @@ publishes `camera_frame`. Code + unit tests only so far.
 ## Status
 
 Steps 1-6 code done, hardware verify pending. See `docs/ROADMAP.md`.
+
+## ASR (SenseVoice + VAD, same stack as Aiko)
+
+Mic -> energy VAD (Aiko thresholds, optional Silero confirm) ->
+SenseVoice via sherpa-onnx -> `heard` JSON `{text, language?}` +
+`heard_text` plain. Starts with `base.launch.py` (`asr:=false` to
+opt out); missing model/runtime/mic logs a warning and idles,
+never crashes launch. Muted while `speaking` is true, so the
+robot does not hear its own TTS.
+
+Setup on the Jetson (model files are NOT in this repo):
+
+```bash
+pip install sherpa-onnx
+# SenseVoice int8 model + tokens, e.g. from the sherpa-onnx
+# model zoo (sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17):
+export SENSEVOICE_MODEL=~/models/sense-voice/model.int8.onnx
+export SENSEVOICE_TOKENS=~/models/sense-voice/tokens.txt  # optional
+export SILERO_VAD_MODEL=~/models/silero_vad.onnx          # optional
+export MIC_DEVICE=default        # arecord device, arecord -l lists
+export MIC_BACKEND=arecord       # or sounddevice (pip install sounddevice)
+export ASR_LANGUAGE=auto         # auto/en/ja/zh/ko/yue
+ros2 topic echo /heard_text
+```
+
+Voice commands (existing topics only): "come here" / "find me" ->
+`find_master` true; "stop" -> `find_master` false (stop wins over
+every other phrase); "look around" -> `look_around`; "describe
+me" -> sweep + reasoner describe. A few Chinese/Japanese variants
+are mapped but UNVERIFIED until hwtest step 4 passes with them.
+
+## Hardware acceptance test (you, on the Jetson)
+
+Not unit tests — you testing every part actually works:
+
+```bash
+colcon build --symlink-install && source install/setup.bash
+ros2 launch base base.launch.py      # terminal 1
+ros2 launch base teleop.launch.py    # terminal 2 (drive steps)
+ros2 run base hwtest                 # terminal 3
+```
+
+12 numbered steps: 1 Piper TTS, 2 Fish TTS, 3 mic record/playback,
+4 VAD+ASR, 5 pan-tilt sweep, 6 PS3 indices, 7 motors bench
+(wheels off ground, YES gate), 8 teleop + deadman, 9 LiDAR wall
+stop, 10 OAK-D depth/YOLO, 11 reasoner describe, 12 find-master.
+Each step explains, warns, waits for Enter, runs, asks
+pass/fail/skip + note. Nothing drives without per-step
+confirmation; Ctrl-C sends stop and still saves
+`hwtest-report-<date>.md` — paste that file back.
+
+Hardware-unverified: mic device/gain, SenseVoice model path +
+sherpa-onnx on this Jetson, Silero confirm, Chinese/Japanese
+command variants, plus everything from earlier sections (servo,
+PS3 indices, speaker, Piper/Fish, YOLO blob, reasoner endpoint).
+Code + unit tests only until hwtest passes on hardware.

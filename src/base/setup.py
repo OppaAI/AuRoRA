@@ -37,6 +37,8 @@ setup(
             "speech_node = base.speech_node:main",
             "pantilt_node = base.pantilt_node:main",
             "find_master_node = base.find_master_node:main",
+            "asr_node = base.asr_node:main",
+            "hwtest = base.hwtest:main",
         ],
     },
 )

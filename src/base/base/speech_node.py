@@ -4,6 +4,7 @@ Env: FISH_API_KEY (secret, env only), FISH_MODEL, FISH_VOICE_ID,
 PIPER_BIN (default piper), PIPER_MODEL (.onnx path),
 AUDIO_PLAYER (default aplay; paplay works too).
 One utterance at a time from a queue; node never crashes on TTS errors.
+Publishes speaking (Bool) so asr_node mutes itself while talking.
 """
 import logging, os, queue, shutil, subprocess, tempfile, threading
 import json as _json
@@ -66,9 +67,11 @@ def piper_say(text):
 class Speaker:
     """Non-blocking queue, one utterance at a time."""
 
-    def __init__(self, fish_fn=fish_say, piper_fn=piper_say):
+    def __init__(self, fish_fn=fish_say, piper_fn=piper_say,
+                 on_speaking=None):
         self.q = queue.Queue(maxsize=20)
         self.fish_fn, self.piper_fn = fish_fn, piper_fn
+        self.on_speaking = on_speaking or (lambda speaking: None)
         threading.Thread(target=self._loop, daemon=True).start()
 
     def say(self, text):
@@ -82,6 +85,7 @@ class Speaker:
     def _loop(self):
         while True:
             text = self.q.get()
+            self.on_speaking(True)
             try:
                 used = speak(text, os.environ, self.fish_fn, self.piper_fn,
                              piper_available=bool(
@@ -90,12 +94,15 @@ class Speaker:
                     log.warning("no speech backend could say: %s", text[:60])
             except Exception:
                 log.exception("speech failed")
+            finally:
+                if self.q.empty():
+                    self.on_speaking(False)
 
 
 try:
     import rclpy
     from rclpy.node import Node
-    from std_msgs.msg import String
+    from std_msgs.msg import Bool, String
 except ImportError:
     rclpy = None
 
@@ -103,7 +110,10 @@ if rclpy:
     class SpeechNode(Node):
         def __init__(self):
             super().__init__("speech_node")
-            self.speaker = Speaker()
+            self.pub_speaking = self.create_publisher(Bool, "speaking", 10)
+            self.speaker = Speaker(on_speaking=lambda speaking:
+                                   self.pub_speaking.publish(
+                                       Bool(data=bool(speaking))))
             self.create_subscription(String, "say", self.on_say, 10)
             self.get_logger().info(
                 "speech ready (fish key %s)",

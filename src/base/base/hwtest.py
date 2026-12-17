@@ -1,0 +1,293 @@
+"""Interactive hardware acceptance test — run ON the Jetson.
+
+    ros2 run base hwtest        (or: python -m base.hwtest)
+
+Numbered steps: explains, warns, waits for your Enter, runs the
+action, asks pass/fail/skip + optional note. Nothing drives
+without explicit per-step confirmation. Ctrl-C stops the robot
+(zero cmd_vel_raw + find_master false) and still saves the report
+hwtest-report-<date>.md in the current directory — paste it back.
+
+Assumes base.launch.py (+ teleop.launch.py for drive steps) is
+already running in other terminals where a step needs it; steps
+say so and skip gracefully when topics/tools are missing.
+"""
+import datetime
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+from .hwtest_core import STEPS, HwTestReport, parse_result
+
+
+class SkipStep(Exception):
+    pass
+
+
+def sh(cmd, timeout=30):
+    return subprocess.run(cmd, capture_output=True, text=True,
+                          timeout=timeout)
+
+
+def ros2_pub(topic, msg_type, data, timeout=15):
+    if not shutil.which("ros2"):
+        raise SkipStep("ros2 not on PATH (source install/setup.bash?)")
+    r = sh(["ros2", "topic", "pub", "--once", topic, msg_type, data],
+           timeout=timeout)
+    if r.returncode != 0:
+        raise SkipStep(f"publish {topic} failed: {r.stderr.strip()[:200]}")
+
+
+def ros2_echo_once(topic, timeout=10):
+    if not shutil.which("ros2"):
+        raise SkipStep("ros2 not on PATH")
+    try:
+        r = sh(["ros2", "topic", "echo", "--once", topic], timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise SkipStep(f"no message on {topic} in {timeout}s "
+                       "(driver/node running?)")
+    if r.returncode != 0 or not r.stdout.strip():
+        raise SkipStep(f"nothing on {topic}: {r.stderr.strip()[:200]}")
+    return r.stdout.strip()
+
+
+def ros2_topics():
+    if not shutil.which("ros2"):
+        return []
+    try:
+        return sh(["ros2", "topic", "list"], timeout=15).stdout.split()
+    except subprocess.TimeoutExpired:
+        return []
+
+
+def emergency_stop():
+    """Best effort: zero velocity + cancel mission. Never raises."""
+    if not shutil.which("ros2"):
+        return
+    for topic, typ, data in [
+            ("/cmd_vel_raw", "geometry_msgs/msg/Twist", "{}"),
+            ("/find_master", "std_msgs/msg/Bool", "{data: false}")]:
+        try:
+            sh(["ros2", "topic", "pub", "--once", topic, typ, data],
+               timeout=8)
+        except Exception:
+            pass
+
+
+# --- step actions: return detail string, raise SkipStep to skip ---
+
+def step_tts_piper():
+    from .speech_node import piper_say
+    if not piper_say("Hardware test. Piper speaking, master."):
+        raise SkipStep("Piper failed — check PIPER_BIN/PIPER_MODEL/"
+                       "AUDIO_PLAYER and speaker device")
+    return "phrase played via Piper"
+
+
+def step_tts_fish():
+    if not (os.environ.get("FISH_API_KEY") or "").strip():
+        raise SkipStep("FISH_API_KEY not set")
+    from .speech_node import fish_say
+    if not fish_say("Hardware test. Fish speaking, master."):
+        raise SkipStep("Fish API/playback failed (network, key, player)")
+    return "phrase played via Fish"
+
+
+def step_mic():
+    if not shutil.which("arecord"):
+        raise SkipStep("arecord not found")
+    path = "/tmp/aurora-hwtest-mic.wav"
+    device = os.environ.get("MIC_DEVICE", "default")
+    print("Recording 3 s — say something now...")
+    r = sh(["arecord", "-q", "-D", device, "-f", "S16_LE", "-r",
+            "16000", "-c", "1", "-d", "3", path], timeout=15)
+    if r.returncode != 0:
+        raise SkipStep(f"arecord failed: {r.stderr.strip()[:200]}")
+    player = os.environ.get("AUDIO_PLAYER", "aplay")
+    print("Playing it back...")
+    sh([player, path], timeout=15)
+    return f"recorded+played via {device}"
+
+
+def step_asr():
+    if "/heard_text" not in ros2_topics():
+        raise SkipStep("/heard_text missing — asr_node running with "
+                       "SENSEVOICE_MODEL set? (base.launch.py)")
+    print('Say: "come here"  (listening 15 s; robot may start '
+          'find-master — say "stop" after, or it times out searching)')
+    heard = ros2_echo_once("/heard_text", timeout=15)
+    print(f"Heard: {heard}")
+    return f"heard: {heard[:120]}"
+
+
+def step_pantilt():
+    for name, data, wait in [
+            ("centre", "{x: 0.0, y: 0.0}", 1.5),
+            ("left", "{x: -60.0, y: 0.0}", 1.5),
+            ("right", "{x: 60.0, y: 0.0}", 1.5),
+            ("up", "{x: 0.0, y: 45.0}", 1.5),
+            ("down", "{x: 0.0, y: -45.0}", 1.5),
+            ("centre", "{x: 0.0, y: 0.0}", 1.0)]:
+        print(f"  pan-tilt {name}")
+        ros2_pub("/pantilt_cmd", "geometry_msgs/msg/Vector3", data)
+        time.sleep(wait)
+    print("  look-around sweep")
+    ros2_pub("/look_around", "std_msgs/msg/Bool", "{data: true}")
+    time.sleep(8)
+    return "centre/left/right/up/down + sweep sent"
+
+
+def step_controller():
+    print("Press L2, move right stick, press R3. Watching /joy 10 s...")
+    try:
+        r = sh(["ros2", "topic", "echo", "/joy"], timeout=10)
+        out = r.stdout
+    except subprocess.TimeoutExpired as e:
+        out = (e.stdout or b"").decode() if isinstance(e.stdout, bytes) \
+            else (e.stdout or "")
+    if not out.strip():
+        raise SkipStep("no /joy messages — joy node running, PS3 paired?")
+    print(out[-1500:])
+    return "joy messages seen; indices noted by tester"
+
+
+def step_motors_bench():
+    from .bench import CHECKLIST, run
+    from .motor_bridge import MotorLink
+    for i, item in enumerate(CHECKLIST, 1):
+        print(f"  {i}. [ ] {item}")
+    if input("All checked, wheels off ground? type YES: ") != "YES":
+        raise SkipStep("bench not confirmed")
+    link = MotorLink()
+    try:
+        run(link, live=True)
+    finally:
+        link.stop()
+    return "bench sequence sent live"
+
+
+def step_teleop():
+    print("Hold L2 + left stick: drive ~1 m, then RELEASE L2 — "
+          "robot must stop. 20 s window.")
+    time.sleep(20)
+    emergency_stop()
+    return "teleop window done, stop sent"
+
+
+def step_lidar():
+    near = ros2_echo_once("/nearest_obstacle_m", timeout=10)
+    print(f"nearest_obstacle_m: {near}")
+    print("Now drive SLOWLY toward a wall (L2 + stick). Safety must "
+          "stop the robot before 0.30 m. 25 s window.")
+    time.sleep(25)
+    emergency_stop()
+    near = ros2_echo_once("/nearest_obstacle_m", timeout=10)
+    print(f"nearest_obstacle_m after: {near}")
+    return "wall approach done"
+
+
+def step_oakd():
+    topics = ros2_topics()
+    missing = [t for t in ("/oakd/depth", "/oakd/detections")
+               if t not in topics]
+    if missing:
+        raise SkipStep(f"missing topics {missing} — DepthAI driver / "
+                       "YOLO .blob not running yet")
+    print("Stand in front of the robot...")
+    det = ros2_echo_once("/oakd/detections", timeout=15)
+    print(det[:800])
+    return "depth+detections topics live"
+
+
+def step_reasoner():
+    if not (os.environ.get("REASONER_ENDPOINT") or "").strip():
+        raise SkipStep("REASONER_ENDPOINT not set")
+    from .find_master_core import describe_context
+    import json
+    ros2_pub("/reasoner_context", "std_msgs/msg/String",
+             "{data: " + json.dumps(json.dumps(describe_context())) + "}")
+    reply = ros2_echo_once("/reasoner_suggestion", timeout=40)
+    print(reply[:800])
+    return "reasoner replied"
+
+
+def step_find_master():
+    ros2_pub("/find_master", "std_msgs/msg/Bool", "{data: true}")
+    print("Mission started. Watch find_master_state; say stop or "
+          "Ctrl-C here to cancel. Waiting up to 120 s...")
+    deadline = time.time() + 120
+    last = ""
+    while time.time() < deadline:
+        try:
+            state = ros2_echo_once("/find_master_state", timeout=10)
+        except SkipStep:
+            break
+        if state != last:
+            print(f"  state: {state}")
+            last = state
+        if "DONE" in state or "IDLE" in state:
+            break
+    emergency_stop()
+    return f"final state: {last or 'unknown'}"
+
+
+ACTIONS = {name: fn for name, fn in [
+    ("tts_piper", step_tts_piper), ("tts_fish", step_tts_fish),
+    ("mic", step_mic), ("asr", step_asr), ("pantilt", step_pantilt),
+    ("controller", step_controller), ("motors_bench", step_motors_bench),
+    ("teleop", step_teleop), ("lidar", step_lidar),
+    ("oakd", step_oakd), ("reasoner", step_reasoner),
+    ("find_master", step_find_master)]}
+
+
+def ask_result():
+    while True:
+        result = parse_result(input("Result [p]ass / [f]ail / [s]kip: "))
+        if result:
+            return result
+        print("Type p, f, or s.")
+
+
+def main(argv=None):
+    date = datetime.date.today().isoformat()
+    report = HwTestReport(date=date)
+    print(f"AuRoRA hardware test — {len(STEPS)} steps. "
+          "Enter runs a step, s skips it, Ctrl-C stops + saves.")
+    try:
+        for i, (step_id, title, what, warn) in enumerate(STEPS, 1):
+            print(f"\n=== {i}/{len(STEPS)} {title}\n{what}")
+            if warn:
+                print(f"WARNING: {warn}")
+            if input("Enter to run, s to skip: ").strip().lower() == "s":
+                report.record(step_id, "skip", "skipped by tester")
+                continue
+            detail = ""
+            try:
+                detail = ACTIONS[step_id]()
+            except SkipStep as e:
+                print(f"SKIP: {e}")
+                report.record(step_id, "skip", str(e))
+                continue
+            except subprocess.TimeoutExpired:
+                print("Step timed out.")
+                detail = "timeout"
+            print(detail)
+            result = ask_result()
+            note = input("Note (optional): ").strip()
+            report.record(step_id, result,
+                          "; ".join(x for x in (detail, note) if x))
+    except KeyboardInterrupt:
+        print("\nInterrupted — stopping robot, saving report.")
+        emergency_stop()
+    path = f"hwtest-report-{date}.md"
+    with open(path, "w") as f:
+        f.write(report.render())
+    print("\n" + report.render())
+    print(f"Saved {path} — paste it back.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -6,6 +6,24 @@ def build_prompt(context):
     return ("You are a home robot scene reasoner. Reply JSON only: "
       '{"action":"go|wait|ask_human|return_dock","place":str|null,'
       '"reason":str}. Never output velocity. Context: ' + json.dumps(context))
+def validate_description(data):
+    """VLM describe reply -> spoken text. Plain text, or a dict with
+    description/text/reason. Velocity fields rejected as always."""
+    if isinstance(data, dict):
+        if any(k in data for k in ("velocity", "cmd_vel", "linear_x",
+                                   "angular_z")):
+            return {"action": "describe", "description": "",
+                    "reason": "rejected: velocity in describe reply"}
+        data = (data.get("description") or data.get("text")
+                or data.get("reason") or "")
+    text = str(data).strip()
+    if text.startswith("{"):
+        try:
+            return validate_description(json.loads(text))
+        except ValueError:
+            pass
+    return {"action": "describe", "description": text[:300],
+            "reason": "ok" if text else "empty describe reply"}
 def validate_suggestion(data, places):
     if isinstance(data,str):
         try: data=json.loads(data)

@@ -36,6 +36,7 @@ setup(
             "bench = base.bench:main",
             "speech_node = base.speech_node:main",
             "pantilt_node = base.pantilt_node:main",
+            "find_master_node = base.find_master_node:main",
         ],
     },
 )

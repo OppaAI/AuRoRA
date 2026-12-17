@@ -1,6 +1,8 @@
-"""Launch safety + motor bridge + sensors, speech, pan-tilt.
+"""Launch safety + motor bridge + sensors, speech, pan-tilt,
+reasoner, find-master mission.
 
-speech:=false / pantilt:=false to opt out. Nav2/SLAM roadmap step 3-4.
+speech:=false / pantilt:=false / reasoner:=false /
+find_master:=false to opt out. Nav2/SLAM roadmap step 3-4.
 """
 import os
 
@@ -18,6 +20,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("speech", default_value="true"),
         DeclareLaunchArgument("pantilt", default_value="true"),
+        DeclareLaunchArgument("reasoner", default_value="true"),
+        DeclareLaunchArgument("find_master", default_value="true"),
         Node(package="base", executable="safety_node",
              name="safety_node"),
         Node(package="base", executable="motor_bridge",
@@ -30,4 +34,10 @@ def generate_launch_description():
         Node(package="base", executable="pantilt_node",
              name="pantilt_node",
              condition=IfCondition(LaunchConfiguration("pantilt"))),
+        Node(package="base", executable="reasoner_node",
+             name="reasoner_node",
+             condition=IfCondition(LaunchConfiguration("reasoner"))),
+        Node(package="base", executable="find_master_node",
+             name="find_master_node",
+             condition=IfCondition(LaunchConfiguration("find_master"))),
     ])

@@ -12,7 +12,8 @@ import json
 import os
 import urllib.request
 
-from .reasoner_core import build_prompt, validate_suggestion
+from .reasoner_core import (build_prompt, validate_description,
+                            validate_suggestion)
 
 
 def http_client(endpoint, timeout=30.0, opener=None):
@@ -43,14 +44,25 @@ class Reasoner:
         self.client = client
 
     def suggest_goal(self, frame, context):
+        describe = isinstance(context, dict) \
+            and context.get("task") == "describe"
         if self.client is None:
+            if describe:
+                return {"action": "describe", "description": "",
+                        "reason": "reasoner endpoint not configured"}
             return {"action": "wait", "place": None,
                     "reason": "reasoner endpoint not configured"}
+        prompt = context.get("prompt") if describe else None
         try:
-            raw = self.client(frame, build_prompt(context))
+            raw = self.client(frame, prompt or build_prompt(context))
         except Exception as exc:  # endpoint down must not crash nav
+            if describe:
+                return {"action": "describe", "description": "",
+                        "reason": f"reasoner endpoint error: {exc}"[:200]}
             return {"action": "wait", "place": None,
                     "reason": f"reasoner endpoint error: {exc}"[:200]}
+        if describe:
+            return validate_description(raw)
         return validate_suggestion(raw, self.places)
 
 

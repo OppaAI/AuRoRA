@@ -117,3 +117,35 @@ def test_socket_precedence_and_missing_socket_fallback():
     r = reasoner_from_env({"kitchen"}, env={})
     assert r.client is None
     assert r.suggest_goal(None, {})["action"] == "wait"
+
+
+def test_chat_payload_includes_env_soul(tmp_path, monkeypatch):
+    import base.reasoner_core as rc
+    soul = tmp_path / "SOUL.md"
+    soul.write_text("SOULTEXTMARKER polite persona")
+    monkeypatch.setenv("AUROA_SOUL_MD", str(soul))
+    rc._SOUL_CACHE = None
+    try:
+        p = rc.build_chat_payload(None, "hi")
+        system = p["messages"][0]["content"]
+        assert system.startswith("SOULTEXTMARKER polite persona")
+        assert "Never output velocity" in system
+    finally:
+        rc._SOUL_CACHE = None
+
+
+def test_chat_payload_no_soul_when_absent(tmp_path, monkeypatch):
+    import base.reasoner_core as rc
+    monkeypatch.setenv("AUROA_SOUL_MD", str(tmp_path / "missing.md"))
+    monkeypatch.setattr(rc.Path, "home", staticmethod(lambda: tmp_path))
+    def _raise(_name):
+        raise RuntimeError("no share")
+    monkeypatch.setattr(
+        "ament_index_python.packages.get_package_share_directory",
+        _raise, raising=False)
+    rc._SOUL_CACHE = None
+    try:
+        p = rc.build_chat_payload(None, "hi")
+        assert p["messages"][0]["content"].startswith("You are AuRoRA")
+    finally:
+        rc._SOUL_CACHE = None

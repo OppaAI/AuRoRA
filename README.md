@@ -237,3 +237,24 @@ Hardware-unverified: camera topic names/encodings + PIL on Jetson,
 MJPEG in his browser, drive feel/latency on LAN, chat with real
 reasoner endpoint, test actions from web (same code as hwtest,
 but unrun), plus all earlier unverified items.
+
+## Cosmos3-Edge reasoner (Embedl Unix socket)
+
+Embedl serve has no TCP port in the current CLI (no `--port` flag);
+it serves OpenAI chat completions over a Unix socket. Verified on
+the Jetson 2026-12-16: infer 54.7 tok/s, `/v1/models` lists
+`cosmos3-edge`, max_model_len 4096.
+
+```bash
+embedl login --site https://embedl.com
+embedl serve nvidia/cosmos3-edge/orin-nano-super -d
+export REASONER_SOCKET=$HOME/.embedl/run/nvidia--cosmos3-edge--orin-nano-super/embedl.sock
+curl --unix-socket "$REASONER_SOCKET" http://localhost/v1/models
+# REASONER_MODEL optional, default cosmos3-edge
+ros2 launch base base.launch.py
+```
+
+`REASONER_SOCKET` takes precedence over the legacy TCP
+`REASONER_ENDPOINT`. Goal/describe/chat modes all go through it;
+camera frames are sent as `image_url` data URIs. Missing socket or
+server down: suggestions fall back to wait, never velocity.

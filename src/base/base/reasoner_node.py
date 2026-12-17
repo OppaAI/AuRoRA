@@ -1,19 +1,28 @@
-"""Cosmos3-Edge reasoner (Embedl, 88 tok/s Orin Nano measured).
+"""Cosmos3-Edge reasoner (Embedl on Orin Nano, 54.7 tok/s measured).
 
-Wiring: set REASONER_ENDPOINT to the Embedl local HTTP endpoint on
-the Jetson. The client POSTs JSON {"prompt": ..., "frame": ...} and
-expects the model's JSON suggestion back (raw text or {"text": ...}).
-Without an endpoint the node still runs and answers "wait" — it never
+Wiring, either:
+- REASONER_SOCKET=<path>: Embedl serve Unix socket, OpenAI chat
+  completions over AF_UNIX (POST /v1/chat/completions, model
+  REASONER_MODEL default "cosmos3-edge"). Takes precedence.
+- REASONER_ENDPOINT=<url>: legacy TCP HTTP, POSTs JSON
+  {"prompt": ..., "frame": ...}, expects raw text or {"text": ...}.
+Without either the node still runs and answers "wait" — it never
 guesses a goal, and never publishes velocity.
 ROS topics: in  reasoner_context (std_msgs/String, JSON context)
             out reasoner_suggestion (std_msgs/String, JSON suggestion)
 """
+import http.client
 import json
+import logging
 import os
+import socket
 import urllib.request
 
-from .reasoner_core import (build_prompt, validate_chat,
+from .reasoner_core import (build_chat_payload, build_prompt,
+                            parse_chat_response, validate_chat,
                             validate_description, validate_suggestion)
+
+log = logging.getLogger("aurora.reasoner")
 
 
 def http_client(endpoint, timeout=30.0, opener=None):
@@ -34,6 +43,43 @@ def http_client(endpoint, timeout=30.0, opener=None):
         if isinstance(data, dict) and "text" in data:
             return data["text"]
         return data
+
+    return client
+
+
+class UnixHTTPConnection(http.client.HTTPConnection):
+    """HTTPConnection over an AF_UNIX socket (Embedl serve)."""
+    def __init__(self, socket_path, timeout=30.0):
+        super().__init__("localhost", timeout=timeout)
+        self.socket_path = socket_path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.socket_path)
+
+
+def socket_client(socket_path, model="cosmos3-edge", timeout=30.0,
+                  connection_factory=None):
+    """Return client(frame, prompt) -> raw model output text, via
+    OpenAI chat completions over the Embedl Unix socket."""
+    factory = connection_factory or UnixHTTPConnection
+
+    def client(frame, prompt):
+        body = json.dumps(
+            build_chat_payload(frame, prompt, model)).encode()
+        conn = factory(socket_path, timeout=timeout)
+        try:
+            conn.request("POST", "/v1/chat/completions", body=body,
+                         headers={"Content-Type": "application/json"})
+            resp = conn.getresponse()
+            raw = resp.read().decode()
+            if resp.status != 200:
+                raise OSError(
+                    f"reasoner socket HTTP {resp.status}: {raw[:200]}")
+        finally:
+            conn.close()
+        return parse_chat_response(json.loads(raw))
 
     return client
 
@@ -75,10 +121,18 @@ class Reasoner:
         return validate_suggestion(raw, self.places)
 
 
-def reasoner_from_env(places):
-    endpoint = os.environ.get("REASONER_ENDPOINT", "").strip()
-    client = http_client(endpoint) if endpoint else None
-    return Reasoner(places, client)
+def reasoner_from_env(places, env=None):
+    env = os.environ if env is None else env
+    sock = (env.get("REASONER_SOCKET") or "").strip()
+    endpoint = (env.get("REASONER_ENDPOINT") or "").strip()
+    if sock:  # socket wins: Embedl serve has no TCP port
+        model = (env.get("REASONER_MODEL") or "").strip() or "cosmos3-edge"
+        log.info("reasoner via Unix socket %s model %s", sock, model)
+        return Reasoner(places, socket_client(sock, model=model))
+    if endpoint:
+        log.info("reasoner via HTTP endpoint %s", endpoint)
+        return Reasoner(places, http_client(endpoint))
+    return Reasoner(places, None)
 
 
 try:
@@ -95,7 +149,15 @@ if rclpy:
             self.reasoner = reasoner_from_env(set(places))
             if self.reasoner.client is None:
                 self.get_logger().warn(
-                    "REASONER_ENDPOINT unset; suggestions will be wait")
+                    "REASONER_SOCKET/REASONER_ENDPOINT unset; "
+                    "suggestions will be wait")
+            else:
+                self.get_logger().info(
+                    "reasoner transport: %s" % (
+                        "socket " + os.environ["REASONER_SOCKET"]
+                        if os.environ.get("REASONER_SOCKET", "").strip()
+                        else "endpoint " +
+                        os.environ.get("REASONER_ENDPOINT", "")))
             self.pub = self.create_publisher(String, "reasoner_suggestion", 10)
             self.create_subscription(String, "reasoner_context",
                                      self.on_context, 10)

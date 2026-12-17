@@ -55,3 +55,28 @@ def validate_suggestion(data, places):
         return {"action":"wait","place":None,"reason":f"unknown place {place}"}
     return {"action":action,"place":place if action=="go" else None,
             "reason":str(data.get("reason",""))[:200]}
+
+def build_chat_payload(frame, prompt, model="cosmos3-edge"):
+    """Translate (frame, prompt) -> OpenAI chat-completions payload.
+    Frame is base64 JPEG (camera_frame) or a data URI; None = text only."""
+    content = [{"type": "text", "text": prompt}]
+    if frame:
+        url = frame if str(frame).startswith("data:") else \
+            "data:image/jpeg;base64," + str(frame)
+        content.append({"type": "image_url", "image_url": {"url": url}})
+    return {"model": model, "max_tokens": 512, "messages": [
+        {"role": "system", "content":
+         "You are AuRoRA, a home robot scene reasoner. Never output "
+         "velocity or motor commands."},
+        {"role": "user", "content": content}]}
+
+def parse_chat_response(data):
+    """OpenAI chat response dict -> message content text."""
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        raise ValueError(f"bad chat response shape: {str(data)[:200]}")
+    if isinstance(content, list):  # content parts
+        content = "".join(part.get("text", "") for part in content
+                          if isinstance(part, dict))
+    return str(content)

@@ -109,6 +109,29 @@ def chat_context(text, frame_b64=None):
             "frame": frame_b64}
 
 
+class LiveLogWriter:
+    """stdout stand-in forwarding each completed line to a callback
+    immediately, so WebUI test prompts (e.g. mic 'say something
+    now') appear while the step runs, not after it finishes."""
+
+    def __init__(self, callback):
+        self.callback = callback
+        self._buf = ""
+
+    def write(self, text):
+        self._buf += str(text)
+        while "\n" in self._buf:
+            line, self._buf = self._buf.split("\n", 1)
+            if line.strip():
+                self.callback(line)
+        return len(text)
+
+    def flush(self):
+        if self._buf.strip():
+            self.callback(self._buf)
+        self._buf = ""
+
+
 class TestRunner:
     """One hwtest step at a time; results via HwTestReport (shared
     step list + report format with terminal hwtest)."""

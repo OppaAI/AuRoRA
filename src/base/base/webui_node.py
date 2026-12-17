@@ -23,7 +23,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from .webui_core import (PLACEHOLDER_JPEG, ChatLog, DriveDeadman,
-                         TestRunner, chat_context, drive_command, route)
+                         LiveLogWriter, TestRunner, chat_context,
+                         drive_command, route)
 from .webui_pages import PAGES
 
 try:
@@ -166,11 +167,14 @@ class WebUi:
 
     def _test_thread(self, step_id):
         from . import hwtest
-        buf = io.StringIO()
+        # Stream lines live: prompts like mic "say something now"
+        # must reach the page while the step runs, not after.
+        writer = LiveLogWriter(
+            lambda line: self.tests.log(step_id, line))
         old_input = builtins.input
         builtins.input = lambda prompt="": "YES"   # UI confirm already
         try:
-            with contextlib.redirect_stdout(buf):
+            with contextlib.redirect_stdout(writer):
                 detail = hwtest.ACTIONS[step_id]()
             status = "done"
         except hwtest.SkipStep as exc:
@@ -179,8 +183,7 @@ class WebUi:
             detail, status = f"{type(exc).__name__}: {exc}", "error"
         finally:
             builtins.input = old_input
-        for line in buf.getvalue().splitlines():
-            self.tests.log(step_id, line)
+            writer.flush()
         self.tests.finish(step_id, status, detail)
         if self.tests.cancelled:
             self.stop()

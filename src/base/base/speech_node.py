@@ -56,9 +56,13 @@ def piper_say(text):
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
         path = f.name
     try:
+        # subprocess.run waits: synthesis fully finishes (and the wav
+        # is verified non-trivial) before playback starts.
         r = subprocess.run([piper, "--model", model, "--output_file", path],
                            input=text.encode(), capture_output=True, timeout=60)
-        return r.returncode == 0 and _play_wav(path)
+        ok = (r.returncode == 0 and os.path.exists(path)
+              and os.path.getsize(path) > 1000)
+        return ok and _play_wav(path)
     finally:
         if os.path.exists(path):
             os.unlink(path)

@@ -95,20 +95,36 @@ def step_tts_fish():
     return "phrase played via Fish"
 
 
-def step_mic():
+def step_mic(runner=None, sleep=None, path="/tmp/aurora-hwtest-mic.wav"):
+    """Record fully, verify, pause, then play. Strictly sequential:
+    subprocess.run waits, and a stale wav from an earlier run is
+    deleted first so playback can never precede/fake recording."""
+    runner = runner or sh
+    sleep = sleep or time.sleep
     if not shutil.which("arecord"):
         raise SkipStep("arecord not found")
-    path = "/tmp/aurora-hwtest-mic.wav"
     device = os.environ.get("MIC_DEVICE", "default")
-    print("Recording 3 s — say something now...")
-    r = sh(["arecord", "-q", "-D", device, "-f", "S16_LE", "-r",
-            "16000", "-c", "1", "-d", "3", path], timeout=15)
+    if os.path.exists(path):
+        os.unlink(path)
+    print("Recording starts in 1 s — get ready...", flush=True)
+    sleep(1)
+    print("Recording 3 s — say something now...", flush=True)
+    r = runner(["arecord", "-q", "-D", device, "-f", "S16_LE", "-r",
+                "16000", "-c", "1", "-d", "3", path], timeout=15)
     if r.returncode != 0:
         raise SkipStep(f"arecord failed: {r.stderr.strip()[:200]}")
+    size = os.path.getsize(path) if os.path.exists(path) else 0
+    # 3 s of 16 kHz mono s16 = 96,000 bytes + wav header.
+    if size < 8000:
+        raise SkipStep(f"recording too small ({size} bytes) — "
+                       "mic device/gain? not playing it back")
+    print(f"Recorded {size} bytes. Playing it back...", flush=True)
+    sleep(0.5)
     player = os.environ.get("AUDIO_PLAYER", "aplay")
-    print("Playing it back...")
-    sh([player, path], timeout=15)
-    return f"recorded+played via {device}"
+    r = runner([player, path], timeout=15)
+    if r.returncode != 0:
+        raise SkipStep(f"playback failed: {r.stderr.strip()[:200]}")
+    return f"recorded {size} bytes, then played via {device}"
 
 
 def step_asr():

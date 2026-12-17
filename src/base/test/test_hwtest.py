@@ -3,8 +3,10 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from base.hwtest import ACTIONS
+from base import hwtest
+from base.hwtest import ACTIONS, SkipStep, step_mic
 from base.hwtest_core import STEPS, STEP_IDS, HwTestReport, parse_result
+from base.webui_core import LiveLogWriter
 
 
 def test_twelve_steps_all_have_actions():
@@ -51,3 +53,63 @@ def test_report_rejects_bad_input():
             raise AssertionError(args)
         except ValueError:
             pass
+
+
+class _Result:
+    def __init__(self, returncode=0, stderr=""):
+        self.returncode, self.stderr = returncode, stderr
+
+
+def test_mic_records_fully_before_playback(tmp_path, monkeypatch):
+    events = []
+    wav = str(tmp_path / "mic.wav")
+    with open(wav, "wb") as f:      # stale file must be deleted first
+        f.write(b"stale" * 10000)
+
+    def runner(cmd, timeout=30):
+        events.append(cmd[0])
+        if cmd[0] == "arecord":
+            assert not os.path.exists(wav)   # stale wav gone
+            with open(wav, "wb") as f:
+                f.write(b"\0" * 96044)
+        else:                                 # playback only after
+            assert os.path.getsize(wav) == 96044
+        return _Result()
+
+    monkeypatch.setattr(hwtest.shutil, "which", lambda _: "/bin/arecord")
+    detail = step_mic(runner=runner,
+                      sleep=lambda s: events.append(f"sleep{s}"),
+                      path=wav)
+    assert events == ["sleep1", "arecord", "sleep0.5",
+                      os.environ.get("AUDIO_PLAYER", "aplay")]
+    assert "96044 bytes, then played" in detail
+
+
+def test_mic_tiny_recording_never_plays(tmp_path, monkeypatch):
+    wav = str(tmp_path / "mic.wav")
+    calls = []
+
+    def runner(cmd, timeout=30):
+        calls.append(cmd[0])
+        with open(wav, "wb") as f:
+            f.write(b"\0" * 100)
+        return _Result()
+
+    monkeypatch.setattr(hwtest.shutil, "which", lambda _: "/bin/arecord")
+    try:
+        step_mic(runner=runner, sleep=lambda s: None, path=wav)
+        raise AssertionError("expected SkipStep")
+    except SkipStep as e:
+        assert "too small" in str(e)
+    assert calls == ["arecord"]     # playback never attempted
+
+
+def test_live_log_writer_streams_lines_immediately():
+    lines = []
+    writer = LiveLogWriter(lines.append)
+    writer.write("Recording 3 s — say something now...\n")
+    assert lines == ["Recording 3 s — say something now..."]
+    writer.write("partial")
+    assert len(lines) == 1          # held until newline/flush
+    writer.flush()
+    assert lines[-1] == "partial"

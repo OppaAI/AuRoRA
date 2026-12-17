@@ -5,3 +5,13 @@ def test_scan_nearest_and_stale():
 def test_person_cat():
     d=[{"label":"person","confidence":0.9},{"label":"chair","confidence":0.99},{"label":"cat","confidence":0.4}]
     assert len(person_or_cat(d))==1
+def test_sensors_yaml_is_ros_params():
+    import os
+    import yaml
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(here, "..", "config", "sensors.yaml")
+    with open(path) as f:
+        cfg = yaml.safe_load(f)
+    params = cfg["sensors_node"]["ros__parameters"]
+    assert params["scan_topic"] == "/scan"
+    assert params["max_sensor_age_s"] == 0.5

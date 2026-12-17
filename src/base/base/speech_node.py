@@ -115,9 +115,9 @@ if rclpy:
                                    self.pub_speaking.publish(
                                        Bool(data=bool(speaking))))
             self.create_subscription(String, "say", self.on_say, 10)
-            self.get_logger().info(
-                "speech ready (fish key %s)",
-                "set" if os.environ.get("FISH_API_KEY") else "not set, piper only")
+            fish = "set" if os.environ.get("FISH_API_KEY") else \
+                "not set, piper only"
+            self.get_logger().info(f"speech ready (fish key {fish})")
 
         def on_say(self, msg):
             self.speaker.say(msg.data)

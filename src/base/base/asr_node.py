@@ -169,9 +169,10 @@ if rclpy:
                 self.get_logger().warning(
                     f"ASR idle: {why}. Node stays up; see README ASR setup.")
                 return
-            self.get_logger().info("ASR ready (SenseVoice, energy VAD%s)",
-                                   " + Silero" if os.environ.get(
-                                       "SILERO_VAD_MODEL") else "")
+            silero = " + Silero" if os.environ.get(
+                "SILERO_VAD_MODEL") else ""
+            self.get_logger().info(
+                f"ASR ready (SenseVoice, energy VAD{silero})")
             threading.Thread(target=self._listen, daemon=True).start()
 
         def on_speaking(self, msg):

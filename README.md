@@ -258,3 +258,25 @@ ros2 launch base base.launch.py
 `REASONER_ENDPOINT`. Goal/describe/chat modes all go through it;
 camera frames are sent as `image_url` data URIs. Missing socket or
 server down: suggestions fall back to wait, never velocity.
+
+## Troubleshooting (Jetson launch)
+
+- `sensors_node` dies, "Cannot have a value before
+  ros__parameters": `config/sensors.yaml` must be a ROS 2 params
+  file (`sensors_node:` -> `ros__parameters:`). Fixed; pull and
+  rebuild.
+- `speech_node` dies, `RcutilsLogger.info() takes 2 positional
+  arguments`: rclpy loggers take one string, no `%s` args. Fixed
+  in speech/asr/motor_bridge/reasoner nodes; pull and rebuild.
+- `motors unavailable ... Permission denied: '/dev/ttyTHS1'`,
+  simulation mode: user not in `dialout` group.
+
+  ```bash
+  sudo usermod -aG dialout $USER
+  # log out and back in (or reboot), then check:
+  groups          # must list dialout
+  ls -l /dev/ttyTHS1
+  ```
+
+  Alternative: a udev rule granting the group/device access.
+  Until fixed the robot drives nothing (simulation mode).

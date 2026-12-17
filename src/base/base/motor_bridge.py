@@ -27,6 +27,11 @@ class MotorLink:
         try:
             import serial
             self.ser = serial.Serial(port, baud, timeout=1)
+        except PermissionError as e:
+            log.warning(
+                "motors unavailable (%s), simulation mode. Fix: "
+                "sudo usermod -aG dialout $USER, then log out/in "
+                "(or reboot); check with: groups; ls -l %s", e, port)
         except Exception as e:
             log.warning("motors unavailable (%s), simulation mode", e)
 
@@ -69,7 +74,7 @@ if rclpy:
             data = forwardable_esp32_cmd(msg.data)
             if data is None:
                 self.get_logger().warning(
-                    "esp32_cmd rejected (not forwardable): %s", msg.data[:80])
+                    f"esp32_cmd rejected (not forwardable): {msg.data[:80]}")
                 return
             self.link.send(data)
 

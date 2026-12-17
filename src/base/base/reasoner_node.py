@@ -152,12 +152,12 @@ if rclpy:
                     "REASONER_SOCKET/REASONER_ENDPOINT unset; "
                     "suggestions will be wait")
             else:
-                self.get_logger().info(
-                    "reasoner transport: %s" % (
-                        "socket " + os.environ["REASONER_SOCKET"]
-                        if os.environ.get("REASONER_SOCKET", "").strip()
-                        else "endpoint " +
-                        os.environ.get("REASONER_ENDPOINT", "")))
+                transport = (
+                    "socket " + os.environ["REASONER_SOCKET"]
+                    if os.environ.get("REASONER_SOCKET", "").strip()
+                    else "endpoint " +
+                    os.environ.get("REASONER_ENDPOINT", ""))
+                self.get_logger().info(f"reasoner transport: {transport}")
             self.pub = self.create_publisher(String, "reasoner_suggestion", 10)
             self.create_subscription(String, "reasoner_context",
                                      self.on_context, 10)

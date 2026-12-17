@@ -16,13 +16,17 @@ if rclpy:
     class SensorsNode(Node):
         def __init__(self):
             super().__init__("sensors_node"); self.state=SensorState()
+            self.declare_parameter("scan_topic","/scan")
+            self.declare_parameter("max_sensor_age_s",0.5)
+            self.max_age=float(self.get_parameter("max_sensor_age_s").value)
             self.pub_near=self.create_publisher(Float32,"nearest_obstacle_m",10)
             self.pub_fresh=self.create_publisher(Bool,"sensors_fresh",10)
-            self.create_subscription(LaserScan,"scan",self.on_scan,10)
+            self.create_subscription(LaserScan,
+                self.get_parameter("scan_topic").value,self.on_scan,10)
             self.create_timer(0.1,self.tick)
         def on_scan(self,msg): self.state.update_scan(msg.ranges)
         def tick(self):
-            self.pub_fresh.publish(Bool(data=self.state.fresh()))
+            self.pub_fresh.publish(Bool(data=self.state.fresh(self.max_age)))
             if self.state.nearest_m is not None:
                 self.pub_near.publish(Float32(data=float(self.state.nearest_m)))
 def main():

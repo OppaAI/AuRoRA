@@ -1,0 +1,222 @@
+"""display_node: show the robot status on the Waveshare 1.5in SPI LCD.
+
+Subscribes to the existing status topics and paints a 240x280 panel:
+state badge (idle / thinking / speaking / moving / alert / error),
+obstacle distance, sensor freshness, pan-tilt, mission state, person
+detection, camera presence, last heard text and last reply.
+
+The panel is optional: if the SPI device or control lines are missing
+the node logs a warning, keeps tracking state, and retries the hardware
+every 30 s, so the robot still runs without the screen.
+"""
+from __future__ import annotations
+
+import json
+import time
+
+from geometry_msgs.msg import Twist, Vector3
+from rclpy.node import Node
+from std_msgs.msg import Bool, Float32, String
+
+from .display_core import RobotStatus, render_splash, render_status
+
+
+class DisplayNode(Node):
+    """Feeds the SPI panel from the robot's status topics."""
+
+    def __init__(self):
+        super().__init__("display_node")
+        self.declare_parameter("enabled", True)
+        self.declare_parameter("spi_bus", 0)
+        self.declare_parameter("spi_device", 0)
+        self.declare_parameter("spi_freq", 10_000_000)
+        self.declare_parameter("dc_pin", 25)
+        self.declare_parameter("rst_pin", 27)
+        self.declare_parameter("bl_pin", 12)
+        self.declare_parameter("refresh_hz", 2.0)
+        self.declare_parameter("retry_s", 30.0)
+        self.declare_parameter("splash_s", 2.0)
+
+        self.enabled = bool(self.get_parameter("enabled").value)
+        self.refresh_hz = max(0.5, float(self.get_parameter("refresh_hz").value))
+        self.retry_s = float(self.get_parameter("retry_s").value)
+        self.splash_s = float(self.get_parameter("splash_s").value)
+
+        self.status = RobotStatus()
+        self._lcd = None
+        self._lcd_error = ""
+        self._retry_at = 0.0
+        self._started_at = time.monotonic()
+        self._last_camera = 0.0
+        self._last_draw = 0.0
+        self._last_image = None
+
+        self.create_subscription(Float32, "nearest_obstacle_m",
+                                 self._on_obstacle, 10)
+        self.create_subscription(Bool, "sensors_fresh", self._on_sensors, 10)
+        self.create_subscription(Vector3, "pantilt_state", self._on_pantilt, 10)
+        self.create_subscription(String, "find_master_state",
+                                 self._on_mission, 10)
+        self.create_subscription(Bool, "speaking", self._on_speaking, 10)
+        self.create_subscription(String, "heard", self._on_heard, 10)
+        self.create_subscription(String, "reasoner_context",
+                                 self._on_reasoner_context, 10)
+        self.create_subscription(String, "reasoner_suggestion",
+                                 self._on_reasoner_suggestion, 10)
+        self.create_subscription(String, "person_detection",
+                                 self._on_person, 10)
+        self.create_subscription(Twist, "cmd_vel_safe", self._on_cmd_vel, 10)
+        self.create_subscription(String, "camera_frame", self._on_camera, 10)
+
+        self.create_timer(1.0 / self.refresh_hz, self._tick)
+
+        if self.enabled:
+            self._connect_lcd()
+        else:
+            self.get_logger().info("display_node disabled by parameter")
+
+    # --- topic callbacks ---
+    def _on_obstacle(self, msg):
+        self.status.obstacle_m = float(msg.data)
+
+    def _on_sensors(self, msg):
+        self.status.sensors_fresh = bool(msg.data)
+
+    def _on_pantilt(self, msg):
+        self.status.pan_deg = float(msg.x)
+        self.status.tilt_deg = float(msg.y)
+
+    def _on_mission(self, msg):
+        self.status.mission_state = msg.data.strip() or "unknown"
+
+    def _on_speaking(self, msg):
+        self.status.speaking = bool(msg.data)
+
+    def _on_heard(self, msg):
+        text = msg.data.strip()
+        if text:
+            self.status.heard = text
+
+    def _on_reasoner_context(self, _msg):
+        self.status.thinking = True
+
+    def _on_reasoner_suggestion(self, msg):
+        self.status.thinking = False
+        reply = ""
+        try:
+            data = json.loads(msg.data)
+        except (TypeError, ValueError):
+            data = {}
+        if isinstance(data, dict):
+            reply = (data.get("reply") or data.get("description")
+                     or data.get("text") or "")
+        reply = str(reply).replace("```json", "").replace("```", "").strip()
+        if reply:
+            self.status.reply = reply
+
+    def _on_person(self, msg):
+        self.status.person = msg.data.strip()
+
+    def _on_cmd_vel(self, msg):
+        self.status.moving = (abs(msg.linear.x) > 0.01
+                              or abs(msg.angular.z) > 0.01)
+
+    def _on_camera(self, _msg):
+        self._last_camera = time.monotonic()
+
+    # --- hardware ---
+    def _connect_lcd(self) -> bool:
+        """Bring the panel up; False when the hardware is not usable."""
+        try:
+            from .waveshare_lcd import WaveshareLCD15
+            spi_bus = int(self.get_parameter("spi_bus").value)
+            spi_device = int(self.get_parameter("spi_device").value)
+            lcd = WaveshareLCD15(
+                spi_freq=int(self.get_parameter("spi_freq").value),
+                rst=int(self.get_parameter("rst_pin").value),
+                dc=int(self.get_parameter("dc_pin").value),
+                bl=int(self.get_parameter("bl_pin").value),
+                spi_bus=spi_bus,
+                spi_device=spi_device)
+            lcd.Init()
+            lcd.clear()
+            self._lcd = lcd
+            self._lcd_error = ""
+            self.get_logger().info(
+                f"LCD ready: {lcd.width}x{lcd.height} on "
+                f"spidev{spi_bus}.{spi_device} "
+                f"(DC={self.get_parameter('dc_pin').value}, "
+                f"RST={self.get_parameter('rst_pin').value}, "
+                f"BL={self.get_parameter('bl_pin').value})")
+            return True
+        except Exception as exc:                      # never kill the robot
+            self._lcd = None
+            self._lcd_error = f"{type(exc).__name__}: {exc}"
+            self.get_logger().warn(f"LCD unavailable: {self._lcd_error}")
+            return False
+
+    def _push(self, image) -> None:
+        if self._lcd is None:
+            return
+        try:
+            self._lcd.ShowImage(image)
+        except Exception as exc:
+            self.get_logger().warn(f"LCD write failed: {exc}")
+            try:
+                self._lcd.module_exit()
+            except Exception:
+                pass
+            self._lcd = None
+            self._lcd_error = f"{type(exc).__name__}: {exc}"
+            self._retry_at = time.monotonic() + self.retry_s
+
+    # --- main loop ---
+    def _tick(self) -> None:
+        now = time.monotonic()
+        if self._lcd is None and self.enabled and now >= self._retry_at:
+            self._retry_at = now + self.retry_s
+            if self._connect_lcd():
+                self._last_draw = 0.0
+
+        if not self.enabled or self._lcd is None:
+            return
+        if now - self._last_draw < 1.0 / self.refresh_hz:
+            return
+        self._last_draw = now
+
+        self.status.uptime_s = now - self._started_at
+        self.status.clock = time.strftime("%H:%M:%S")
+        self.status.camera_seen = (now - self._last_camera) < 5.0
+
+        if now - self._started_at < self.splash_s:
+            image = render_splash()
+        else:
+            image = render_status(self.status)
+        self._push(image)
+
+    def destroy_node(self):
+        if self._lcd is not None:
+            try:
+                self._lcd.module_exit()
+            except Exception:
+                pass
+            self._lcd = None
+        return super().destroy_node()
+
+
+def main(args=None):
+    import rclpy
+    rclpy.init(args=args)
+    node = DisplayNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

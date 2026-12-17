@@ -1,0 +1,75 @@
+"""Tests for the SPI status display: status model, layout, SPI shim."""
+import pytest
+
+from base.display_core import (C_ALERT, C_IDLE, RobotStatus, format_footer,
+                               format_rows, render_status)
+
+
+def test_state_idle_by_default():
+    assert RobotStatus().state() == ("IDLE", C_IDLE)
+
+
+def test_error_wins_over_everything():
+    status = RobotStatus(error="motor fault", obstacle_m=0.1,
+                         speaking=True, moving=True)
+    assert status.state()[0] == "ERROR"
+
+
+def test_close_obstacle_is_alert():
+    assert RobotStatus(obstacle_m=0.2).state()[0] == "ALERT"
+    assert RobotStatus(obstacle_m=2.0).state()[0] == "IDLE"
+
+
+def test_busy_states():
+    assert RobotStatus(moving=True).state()[0] == "MOVING"
+    assert RobotStatus(speaking=True).state()[0] == "SPEAKING"
+    assert RobotStatus(thinking=True).state()[0] == "THINKING"
+    assert RobotStatus(mission_state="searching").state()[0] == "SEARCHING"
+
+
+def test_rows_report_obstacle_and_sensors():
+    rows = dict(format_rows(RobotStatus(obstacle_m=1.234,
+                                        sensors_fresh=False)))
+    assert rows["Obstacle"] == "1.23 m"
+    assert rows["Sensors"] == "STALE"
+    rows = dict(format_rows(RobotStatus(sensors_fresh=True)))
+    assert rows["Sensors"] == "OK"
+    assert rows["Obstacle"] == "clear"
+
+
+def test_rows_report_pantilt_and_person():
+    rows = dict(format_rows(RobotStatus(pan_deg=12.4, tilt_deg=-3.1,
+                                        person="worker")))
+    assert rows["Pan/Tilt"] == "+12 / -3"
+    assert rows["Person"] == "worker"
+
+
+def test_long_text_is_clipped():
+    rows = dict(format_rows(RobotStatus(heard="x" * 200)))
+    assert len(rows["Heard"]) == 26
+    assert rows["Heard"].endswith("…")
+
+
+def test_footer_format():
+    footer = format_footer(RobotStatus(uptime_s=3661, clock="01:02:03"))
+    assert footer == "01:02:03   up 1h01m"
+
+
+def test_render_produces_panel_sized_image():
+    pytest.importorskip("PIL")
+    image = render_status(RobotStatus(sensors_fresh=True))
+    assert image.size == (240, 280)
+    assert image.getpixel((120, 4)) == C_IDLE
+    assert render_status(RobotStatus(error="boom")).getpixel((120, 4)) == C_ALERT
+
+
+def test_panel_geometry_is_the_waveshare_1in5():
+    from base.waveshare_lcd import WaveshareLCD15
+    assert WaveshareLCD15.width == 240
+    assert WaveshareLCD15.height == 280
+
+
+def test_spi_shim_reports_missing_device():
+    from base.display_spi import SpiDev, SpiError
+    with pytest.raises(SpiError):
+        SpiDev(0, 99)

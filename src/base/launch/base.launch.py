@@ -18,6 +18,7 @@ from launch_ros.actions import Node
 def generate_launch_description():
     share = get_package_share_directory("base")
     sensors = os.path.join(share, "config", "sensors.yaml")
+    display = os.path.join(share, "config", "display.yaml")
     return LaunchDescription([
         DeclareLaunchArgument("speech", default_value="true"),
         DeclareLaunchArgument("pantilt", default_value="true"),
@@ -25,6 +26,7 @@ def generate_launch_description():
         DeclareLaunchArgument("find_master", default_value="true"),
         DeclareLaunchArgument("asr", default_value="true"),
         DeclareLaunchArgument("webui", default_value="true"),
+        DeclareLaunchArgument("display", default_value="true"),
         Node(package="base", executable="safety_node",
              name="safety_node"),
         Node(package="base", executable="motor_bridge",
@@ -49,4 +51,7 @@ def generate_launch_description():
         Node(package="base", executable="webui_node",
              name="webui_node",
              condition=IfCondition(LaunchConfiguration("webui"))),
+        Node(package="base", executable="display_node",
+             name="display_node", parameters=[display],
+             condition=IfCondition(LaunchConfiguration("display"))),
     ])

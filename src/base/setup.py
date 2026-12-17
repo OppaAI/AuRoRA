@@ -40,6 +40,7 @@ setup(
             "asr_node = base.asr_node:main",
             "hwtest = base.hwtest:main",
             "webui_node = base.webui_node:main",
+            "display_node = base.display_node:main",
         ],
     },
 )

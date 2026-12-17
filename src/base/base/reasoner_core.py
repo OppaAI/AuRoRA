@@ -1,6 +1,9 @@
 """Cosmos3-Edge reasoner suggestion validation. Pure, tested.
 Output goal suggestion only. Velocity fields are rejected outright."""
 import json
+import os
+from pathlib import Path
+
 ACTIONS={"go","wait","ask_human","return_dock"}
 def build_prompt(context):
     return ("You are a home robot scene reasoner. Reply JSON only: "
@@ -56,6 +59,46 @@ def validate_suggestion(data, places):
     return {"action":action,"place":place if action=="go" else None,
             "reason":str(data.get("reason",""))[:200]}
 
+_SOUL_CACHE = None
+
+
+def _load_soul():
+    """SOUL.md persona text (cached): $AUROA_SOUL_MD, ~/.agi/SOUL.md, then
+    the installed package-share config/SOUL.md. Empty string if absent."""
+    global _SOUL_CACHE
+    if _SOUL_CACHE is not None:
+        return _SOUL_CACHE
+    candidates = []
+    env_path = os.environ.get("AUROA_SOUL_MD", "").strip()
+    if env_path:
+        candidates.append(Path(env_path).expanduser())
+    candidates.append(Path.home() / ".agi" / "SOUL.md")
+    try:
+        from ament_index_python.packages import get_package_share_directory
+        candidates.append(Path(get_package_share_directory("base"))
+                          / "config" / "SOUL.md")
+    except Exception:
+        pass
+    text = ""
+    for path in candidates:
+        try:
+            text = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if text:
+            break
+    _SOUL_CACHE = text
+    return text
+
+
+def _system_prompt():
+    hard = ("You are AuRoRA, a home robot scene reasoner. Never output "
+            "velocity or motor commands. Always reply in exactly the "
+            "JSON format requested by the task.")
+    soul = _load_soul()
+    return (soul + "\n\n" + hard) if soul else hard
+
+
 def build_chat_payload(frame, prompt, model="cosmos3-edge"):
     """Translate (frame, prompt) -> OpenAI chat-completions payload.
     Frame is base64 JPEG (camera_frame) or a data URI; None = text only."""
@@ -65,9 +108,7 @@ def build_chat_payload(frame, prompt, model="cosmos3-edge"):
             "data:image/jpeg;base64," + str(frame)
         content.append({"type": "image_url", "image_url": {"url": url}})
     return {"model": model, "max_tokens": 512, "messages": [
-        {"role": "system", "content":
-         "You are AuRoRA, a home robot scene reasoner. Never output "
-         "velocity or motor commands."},
+        {"role": "system", "content": _system_prompt()},
         {"role": "user", "content": content}]}
 
 def parse_chat_response(data):

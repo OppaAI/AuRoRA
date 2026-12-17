@@ -242,17 +242,123 @@ def step_oakd():
     return "depth+detections topics live"
 
 
+def _echo_string_data(topic, timeout=15):
+    """ros2_echo_once on a std_msgs/String topic -> bare payload text."""
+    raw = ros2_echo_once(topic, timeout=timeout).strip()
+    if raw.startswith("data:"):
+        raw = raw[len("data:"):].strip()
+    if len(raw) >= 2 and raw[0] in (chr(39), chr(34)) and raw[-1] == raw[0]:
+        raw = raw[1:-1]
+    return "".join(raw.split())
+
+
+def _ask_reasoner(payload, timeout=60):
+    """Publish a reasoner_context payload; return first suggestion echo.
+
+    Echo starts FIRST and discovery settles before publishing: a cold
+    `ros2 topic pub --once` can fire before Zenoh subscription matching
+    completes and the message is silently lost (observed live twice).
+    Publishing twice per attempt guards the same race on the pub side;
+    a duplicate suggestion may arrive a round late, which is harmless
+    for these describe prompts.
+    """
+    for _attempt in range(2):
+        proc = subprocess.Popen(
+            ["timeout", str(timeout), "ros2", "topic", "echo", "--once",
+             "/reasoner_suggestion"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        time.sleep(3)
+        ros2_pub("/reasoner_context", "std_msgs/msg/String", payload)
+        ros2_pub("/reasoner_context", "std_msgs/msg/String", payload)
+        try:
+            out, _ = proc.communicate(timeout=timeout + 15)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            out, _ = proc.communicate()
+        if out and "data:" in out:
+            return out
+    raise SkipStep(f"no message on /reasoner_suggestion in {timeout}s "
+                   "(driver/node running?)")
+
+
 def step_reasoner():
-    if not (os.environ.get("REASONER_ENDPOINT") or "").strip():
-        raise SkipStep("REASONER_ENDPOINT not set")
+    if not ((os.environ.get("REASONER_SOCKET") or "").strip()
+            or (os.environ.get("REASONER_ENDPOINT") or "").strip()):
+        raise SkipStep("REASONER_SOCKET/REASONER_ENDPOINT not set")
     from .find_master_core import describe_context
     import json
-    ros2_pub("/reasoner_context", "std_msgs/msg/String",
-             "{data: " + json.dumps(json.dumps(describe_context())) + "}")
-    reply = ros2_echo_once("/reasoner_suggestion", timeout=40)
+    frame = None
+    try:
+        frame = _echo_string_data("/camera_frame", timeout=6) or None
+    except SkipStep:
+        pass
+    payload = "{data: " + json.dumps(json.dumps(describe_context(frame=frame))) + "}"
+    reply = _ask_reasoner(payload, timeout=60)
+    if "not configured" in reply:
+        raise SkipStep("reasoner not configured: " + reply[:200])
     print(reply[:800])
     return "reasoner replied"
 
+def step_cam_cosmos():
+    """Loop: /camera_frame -> save jpg -> Cosmos describe -> print readout."""
+    import base64
+    import json
+    from .find_master_core import describe_context, description_from_reply
+    try:
+        duration = int(os.environ.get("CAMCOSMOS_SECONDS", "60"))
+    except ValueError:
+        duration = 60
+    duration = max(5, duration)
+    latest = os.environ.get("CAMCOSMOS_FRAME", "/tmp/camcosmos-latest.jpg")
+    deadline = time.time() + duration
+    count = 0
+    misses = 0
+    while time.time() < deadline:
+        try:
+            frame = _echo_string_data("/camera_frame", timeout=10)
+        except SkipStep as e:
+            misses += 1
+            print(f"  (no frame this round: {e})")
+            time.sleep(2)
+            continue
+        if not frame:
+            misses += 1
+            print("  (empty frame this round)")
+            time.sleep(2)
+            continue
+        try:
+            with open(latest, "wb") as f:
+                f.write(base64.b64decode(frame))
+        except Exception as e:
+            print(f"  (could not save frame: {e})")
+        payload = "{data: " + json.dumps(json.dumps(describe_context(frame=frame))) + "}"
+        try:
+            reply = _ask_reasoner(payload, timeout=45)
+        except SkipStep:
+            misses += 1
+            print("  (no suggestion this round)")
+            continue
+        if "not configured" in reply:
+            raise SkipStep("reasoner not configured: " + reply[:200])
+        payload_text = reply.strip()
+        if payload_text.startswith("data:"):
+            payload_text = payload_text[len("data:"):].strip()
+            if len(payload_text) >= 2 and payload_text[0] in (chr(39), chr(34)) and payload_text[-1] == payload_text[0]:
+                payload_text = payload_text[1:-1]
+        desc = None
+        try:
+            desc = description_from_reply(json.loads(payload_text))
+        except Exception:
+            pass
+        stamp = time.strftime("%H:%M:%S")
+        print(f"[{stamp}] frame -> {latest}")
+        print(f"  cosmos: {desc or reply[:300]}")
+        count += 1
+    if count == 0:
+        raise SkipStep(f"no frame->cosmos readout in {duration}s "
+                       f"({misses} missed rounds; /camera_frame publishing? "
+                       "find_master search grabs frames on demand)")
+    return f"{count} frame->cosmos readouts in {duration}s; latest frame {latest}"
 
 def step_find_master():
     ros2_pub("/find_master", "std_msgs/msg/Bool", "{data: true}")
@@ -280,7 +386,7 @@ ACTIONS = {name: fn for name, fn in [
     ("controller", step_controller), ("motors_bench", step_motors_bench),
     ("teleop", step_teleop), ("lidar", step_lidar),
     ("oakd", step_oakd), ("reasoner", step_reasoner),
-    ("find_master", step_find_master)]}
+    ("find_master", step_find_master), ("cam_cosmos", step_cam_cosmos)]}
 
 
 def ask_result():

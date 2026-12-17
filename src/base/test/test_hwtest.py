@@ -10,7 +10,7 @@ from base.webui_core import LiveLogWriter
 
 
 def test_twelve_steps_all_have_actions():
-    assert len(STEPS) == 12
+    assert len(STEPS) == 13
     assert STEP_IDS == list(ACTIONS)
     for _id, title, what, _warn in STEPS:
         assert title and what

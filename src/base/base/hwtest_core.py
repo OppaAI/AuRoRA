@@ -43,6 +43,11 @@ STEPS = [
      "Robot searches, approaches you, stops ~1 m, sweeps, "
      "describes you out loud.",
      "Supervised, clear floor, ready to say stop / cut power."),
+    ("cam_cosmos", "Camera feed + Cosmos readout (loop)",
+     "Grabs /camera_frame, saves the latest frame to "
+     "/tmp/camcosmos-latest.jpg, asks Cosmos to describe it; "
+     "repeats for CAMCOSMOS_SECONDS (default 60 s).",
+     "Camera + robot live; keep people aware they are seen/heard."),
 ]
 STEP_IDS = [s[0] for s in STEPS]
 

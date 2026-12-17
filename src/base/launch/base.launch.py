@@ -2,7 +2,7 @@
 reasoner, find-master mission, ASR.
 
 speech:=false / pantilt:=false / reasoner:=false /
-find_master:=false / asr:=false to opt out.
+find_master:=false / asr:=false / webui:=false to opt out.
 Nav2/SLAM roadmap step 3-4.
 """
 import os
@@ -24,6 +24,7 @@ def generate_launch_description():
         DeclareLaunchArgument("reasoner", default_value="true"),
         DeclareLaunchArgument("find_master", default_value="true"),
         DeclareLaunchArgument("asr", default_value="true"),
+        DeclareLaunchArgument("webui", default_value="true"),
         Node(package="base", executable="safety_node",
              name="safety_node"),
         Node(package="base", executable="motor_bridge",
@@ -45,4 +46,7 @@ def generate_launch_description():
         Node(package="base", executable="asr_node",
              name="asr_node",
              condition=IfCondition(LaunchConfiguration("asr"))),
+        Node(package="base", executable="webui_node",
+             name="webui_node",
+             condition=IfCondition(LaunchConfiguration("webui"))),
     ])

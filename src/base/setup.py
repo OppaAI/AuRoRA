@@ -39,6 +39,7 @@ setup(
             "find_master_node = base.find_master_node:main",
             "asr_node = base.asr_node:main",
             "hwtest = base.hwtest:main",
+            "webui_node = base.webui_node:main",
         ],
     },
 )

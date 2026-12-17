@@ -198,3 +198,42 @@ sherpa-onnx on this Jetson, Silero confirm, Chinese/Japanese
 command variants, plus everything from earlier sections (servo,
 PS3 indices, speaker, Piper/Fish, YOLO blob, reasoner endpoint).
 Code + unit tests only until hwtest passes on hardware.
+
+## WebUI (tests + drive/chat/camera)
+
+Starts with `base.launch.py` (`webui:=false` to opt out), stdlib
+HTTP only, no Gradio/CDN. Open `http://<jetson-ip>:8088`
+(`WEBUI_PORT` env / `port` param to change).
+
+**LAN only, no login in v1 — never port-forward this page.**
+Anyone on the LAN can drive the robot from it.
+
+- `/tests` — one card per hwtest step (same list/actions/report as
+  terminal `hwtest`): Run, live output, Pass/Fail/Skip + note,
+  download `hwtest-report-<date>.md`. Bench step needs the
+  wheels-off-ground confirm checkbox. One test at a time; Cancel
+  sends stop + cancels find-master.
+- `/drive` — camera feed (MJPEG `/camera.mjpg?src=oak|pantilt`),
+  hold-to-drive pad + WASD/arrows, speed capped 0.4 m/s (teleop
+  turbo), pan-tilt pad + look-around, find-master start/cancel,
+  status (nearest obstacle, sensors fresh, pan/tilt, mission
+  state, speaking), chatbot: text -> reasoner chat mode
+  (`{action:"chat", reply}`, velocity rejected) -> reply shown and
+  spoken via `say`; ASR `heard_text` appears in the chat log live.
+
+Safety: drive publishes `cmd_vel_raw` ONLY, safety gate vetoes;
+deadman heartbeat — release button/key or browser disconnect
+(>0.5 s no heartbeat) publishes zero velocity. WebUI never
+publishes `cmd_vel_safe` or ESP32/motor commands.
+
+Camera: subscribes Image + `<topic>/compressed` on params
+`oak_image_topic` (default `/oakd/image`) and
+`pantilt_image_topic` (default `/pantilt/image`); JPEG via PIL
+(rgb8/bgr8/mono8/rgba8/bgra8), placeholder frame when no camera.
+Latest frame is published base64 on `camera_frame` at 1 Hz, so
+find-master describe gets a real frame once a camera driver runs.
+
+Hardware-unverified: camera topic names/encodings + PIL on Jetson,
+MJPEG in his browser, drive feel/latency on LAN, chat with real
+reasoner endpoint, test actions from web (same code as hwtest,
+but unrun), plus all earlier unverified items.

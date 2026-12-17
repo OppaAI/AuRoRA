@@ -12,8 +12,8 @@ import json
 import os
 import urllib.request
 
-from .reasoner_core import (build_prompt, validate_description,
-                            validate_suggestion)
+from .reasoner_core import (build_prompt, validate_chat,
+                            validate_description, validate_suggestion)
 
 
 def http_client(endpoint, timeout=30.0, opener=None):
@@ -44,23 +44,32 @@ class Reasoner:
         self.client = client
 
     def suggest_goal(self, frame, context):
-        describe = isinstance(context, dict) \
-            and context.get("task") == "describe"
+        task = context.get("task") if isinstance(context, dict) else None
+        describe = task == "describe"
+        chat = task == "chat"
         if self.client is None:
+            if chat:
+                return {"action": "chat", "reply": "",
+                        "reason": "reasoner endpoint not configured"}
             if describe:
                 return {"action": "describe", "description": "",
                         "reason": "reasoner endpoint not configured"}
             return {"action": "wait", "place": None,
                     "reason": "reasoner endpoint not configured"}
-        prompt = context.get("prompt") if describe else None
+        prompt = context.get("prompt") if (describe or chat) else None
         try:
             raw = self.client(frame, prompt or build_prompt(context))
         except Exception as exc:  # endpoint down must not crash nav
+            if chat:
+                return {"action": "chat", "reply": "",
+                        "reason": f"reasoner endpoint error: {exc}"[:200]}
             if describe:
                 return {"action": "describe", "description": "",
                         "reason": f"reasoner endpoint error: {exc}"[:200]}
             return {"action": "wait", "place": None,
                     "reason": f"reasoner endpoint error: {exc}"[:200]}
+        if chat:
+            return validate_chat(raw)
         if describe:
             return validate_description(raw)
         return validate_suggestion(raw, self.places)

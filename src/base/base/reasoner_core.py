@@ -24,6 +24,23 @@ def validate_description(data):
             pass
     return {"action": "describe", "description": text[:300],
             "reason": "ok" if text else "empty describe reply"}
+def validate_chat(data):
+    """Chat reply -> {action:chat, reply}. Velocity rejected."""
+    if isinstance(data, dict):
+        if any(k in data for k in ("velocity", "cmd_vel", "linear_x",
+                                   "angular_z")):
+            return {"action": "chat", "reply": "",
+                    "reason": "rejected: velocity in chat reply"}
+        data = (data.get("reply") or data.get("text")
+                or data.get("description") or data.get("reason") or "")
+    text = str(data).strip()
+    if text.startswith("{"):
+        try:
+            return validate_chat(json.loads(text))
+        except ValueError:
+            pass
+    return {"action": "chat", "reply": text[:500],
+            "reason": "ok" if text else "empty chat reply"}
 def validate_suggestion(data, places):
     if isinstance(data,str):
         try: data=json.loads(data)

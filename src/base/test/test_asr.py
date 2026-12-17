@@ -96,3 +96,25 @@ def test_missing_model_graceful():
 
 def test_silero_unset_passes():
     assert silero_confirms([0.0] * 480, env={}) is True
+
+
+def test_mic_gain_env():
+    from base.asr_core import mic_gain
+    assert mic_gain({}) == 1.0
+    assert mic_gain({"MIC_GAIN": "8"}) == 8.0
+    assert mic_gain({"MIC_GAIN": "0.5"}) == 0.5
+    assert mic_gain({"MIC_GAIN": "loud"}) == 1.0
+    assert mic_gain({"MIC_GAIN": "0"}) == 1.0
+    assert mic_gain({"MIC_GAIN": "-3"}) == 1.0
+    assert mic_gain({"MIC_GAIN": "9999"}) == 64.0
+
+
+def test_apply_gain_clips():
+    from base.asr_core import apply_gain, gain_int16
+    assert apply_gain([0.01, -0.01], 8) == [0.08, -0.08]
+    clipped = apply_gain([0.5, -0.5, 1.0], 8)
+    assert clipped[0] == 32767 / 32768 and clipped[1] == -1.0
+    assert apply_gain([0.25], 1.0) == [0.25]
+    assert gain_int16([100, -100], 8) == [800, -800]
+    assert gain_int16([10000, -10000], 8) == [32767, -32768]
+    assert gain_int16([123], 1.0) == [123]

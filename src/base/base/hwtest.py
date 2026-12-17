@@ -15,9 +15,11 @@ say so and skip gracefully when topics/tools are missing.
 import datetime
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import time
+import wave
 
 from .hwtest_core import STEPS, HwTestReport, parse_result
 
@@ -95,6 +97,23 @@ def step_tts_fish():
     return "phrase played via Fish"
 
 
+def gain_wav(path, gain, out_path=None):
+    """Rewrite s16 wav with MIC_GAIN applied (clipped), stdlib only.
+    Returns path to play (original when gain == 1.0)."""
+    if gain == 1.0:
+        return path
+    from .asr_core import gain_int16
+    out_path = out_path or path.replace(".wav", "-gain.wav")
+    with wave.open(path, "rb") as w:
+        params, frames = w.getparams(), w.readframes(w.getnframes())
+    ints = struct.unpack(f"<{len(frames) // 2}h", frames)
+    gained = struct.pack(f"<{len(ints)}h", *gain_int16(ints, gain))
+    with wave.open(out_path, "wb") as w:
+        w.setparams(params)
+        w.writeframes(gained)
+    return out_path
+
+
 def step_mic(runner=None, sleep=None, path="/tmp/aurora-hwtest-mic.wav"):
     """Record fully, verify, pause, then play. Strictly sequential:
     subprocess.run waits, and a stale wav from an earlier run is
@@ -118,13 +137,19 @@ def step_mic(runner=None, sleep=None, path="/tmp/aurora-hwtest-mic.wav"):
     if size < 8000:
         raise SkipStep(f"recording too small ({size} bytes) — "
                        "mic device/gain? not playing it back")
-    print(f"Recorded {size} bytes. Playing it back...", flush=True)
+    from .asr_core import mic_gain
+    gain = mic_gain()
+    play_path = gain_wav(path, gain)
+    print(f"Recorded {size} bytes. Playing it back"
+          f"{f' with MIC_GAIN={gain:g}' if gain != 1.0 else ''}...",
+          flush=True)
     sleep(0.5)
     player = os.environ.get("AUDIO_PLAYER", "aplay")
-    r = runner([player, path], timeout=15)
+    r = runner([player, play_path], timeout=15)
     if r.returncode != 0:
         raise SkipStep(f"playback failed: {r.stderr.strip()[:200]}")
-    return f"recorded {size} bytes, then played via {device}"
+    return (f"recorded {size} bytes, then played via {device}"
+            f" (MIC_GAIN={gain:g})")
 
 
 def step_asr():

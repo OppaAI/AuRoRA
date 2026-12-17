@@ -8,6 +8,7 @@ end RMS 0.005. Silero confirm lives in asr_node (optional).
 """
 import json
 import math
+import os
 import re
 from collections import deque
 from dataclasses import dataclass, field
@@ -16,6 +17,35 @@ SAMPLE_RATE = 16000
 FRAME_S = 0.03                      # 30 ms frames
 START_RMS = 0.008                   # Aiko vad.js ENERGY_START_RMS
 END_RMS = 0.005                     # Aiko vad.js ENERGY_END_RMS
+
+
+def mic_gain(env=None):
+    """MIC_GAIN env -> float, default 1.0. Invalid/non-positive -> 1.0,
+    clamped to 64 so a typo cannot blow up VAD/ASR. His USB PnP mic
+    (plughw:1,0) is very soft even at Mic 100%: start at 8."""
+    env = os.environ if env is None else env
+    try:
+        gain = float(env.get("MIC_GAIN", "1.0"))
+    except (TypeError, ValueError):
+        return 1.0
+    if not math.isfinite(gain) or gain <= 0:
+        return 1.0
+    return min(gain, 64.0)
+
+
+def apply_gain(samples, gain):
+    """Float samples (-1..1) * gain, hard-clipped to int16 range."""
+    if gain == 1.0:
+        return list(samples)
+    return [max(-1.0, min(32767 / 32768, s * gain)) for s in samples]
+
+
+def gain_int16(samples, gain):
+    """Int16 samples * gain, hard-clipped to [-32768, 32767]."""
+    if gain == 1.0:
+        return list(samples)
+    return [max(-32768, min(32767, int(round(s * gain))))
+            for s in samples]
 
 
 def frame_rms(samples):

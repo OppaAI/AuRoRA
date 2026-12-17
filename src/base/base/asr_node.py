@@ -14,6 +14,9 @@ Aiko resolves model+tokens from HF cache; here paths are explicit:
   MIC_DEVICE         arecord device (default "default") or
                      sounddevice index/name if MIC_BACKEND=sounddevice
   MIC_BACKEND        arecord (default) | sounddevice
+  MIC_GAIN           software gain before VAD+SenseVoice, float,
+                     default 1.0, clipped. Soft USB PnP mic on
+                     plughw:1,0: try MIC_GAIN=8
 
 Publishes heard (JSON {text, language?}) + heard_text (plain).
 Voice commands publish on existing topics: find_master,
@@ -28,7 +31,8 @@ import struct
 import subprocess
 import threading
 
-from .asr_core import SAMPLE_RATE, VadSegmenter, heard_json, map_command
+from .asr_core import (SAMPLE_RATE, VadSegmenter, apply_gain,
+                       heard_json, map_command, mic_gain)
 from .find_master_core import describe_context
 
 log = logging.getLogger("aurora.asr")
@@ -100,6 +104,7 @@ class MicCapture:
         env = os.environ if env is None else env
         self.backend = env.get("MIC_BACKEND", "arecord")
         self.device = env.get("MIC_DEVICE", "default")
+        self.gain = mic_gain(env)
         self._proc = None
         self._stream = None
         self._queue = None
@@ -116,7 +121,8 @@ class MicCapture:
                 samplerate=SAMPLE_RATE, channels=1, dtype="float32",
                 blocksize=FRAME_SAMPLES, device=device,
                 callback=lambda indata, *_: self._queue.put(
-                    [float(s) for s in indata[:, 0]]))
+                    apply_gain([float(s) for s in indata[:, 0]],
+                               self.gain)))
             self._stream.start()
         else:
             self._proc = subprocess.Popen(
@@ -136,7 +142,7 @@ class MicCapture:
         if len(raw) < FRAME_SAMPLES * 2:
             return None
         ints = struct.unpack(f"<{FRAME_SAMPLES}h", raw)
-        return [s / 32768.0 for s in ints]
+        return apply_gain([s / 32768.0 for s in ints], self.gain)
 
     def stop(self):
         if self._stream is not None:
@@ -172,7 +178,9 @@ if rclpy:
             silero = " + Silero" if os.environ.get(
                 "SILERO_VAD_MODEL") else ""
             self.get_logger().info(
-                f"ASR ready (SenseVoice, energy VAD{silero})")
+                f"ASR ready (SenseVoice, energy VAD{silero}, "
+                f"mic {os.environ.get('MIC_DEVICE', 'default')} "
+                f"gain {mic_gain()})")
             threading.Thread(target=self._listen, daemon=True).start()
 
         def on_speaking(self, msg):

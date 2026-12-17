@@ -113,3 +113,20 @@ def test_live_log_writer_streams_lines_immediately():
     assert len(lines) == 1          # held until newline/flush
     writer.flush()
     assert lines[-1] == "partial"
+
+
+def test_gain_wav_clips_and_preserves(tmp_path):
+    import struct
+    import wave
+    from base.hwtest import gain_wav
+    src = str(tmp_path / "mic.wav")
+    with wave.open(src, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+        w.writeframes(struct.pack("<4h", 100, -100, 10000, -10000))
+    assert gain_wav(src, 1.0) == src
+    out = gain_wav(src, 8)
+    assert out != src
+    with wave.open(out, "rb") as w:
+        assert w.getframerate() == 16000
+        ints = struct.unpack("<4h", w.readframes(4))
+    assert ints == (800, -800, 32767, -32768)

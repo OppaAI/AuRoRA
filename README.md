@@ -161,7 +161,10 @@ pip install sherpa-onnx
 export SENSEVOICE_MODEL=~/models/sense-voice/model.int8.onnx
 export SENSEVOICE_TOKENS=~/models/sense-voice/tokens.txt  # optional
 export SILERO_VAD_MODEL=~/models/silero_vad.onnx          # optional
-export MIC_DEVICE=default        # arecord device, arecord -l lists
+export MIC_DEVICE=plughw:1,0     # USB PnP mic (card 1); arecord -l lists
+export MIC_GAIN=8                # software gain, clipped; PnP mic is
+                                 # very soft even at Mic 100%, start at 8
+                                 # (default 1.0; hwtest mic step uses it too)
 export MIC_BACKEND=arecord       # or sounddevice (pip install sounddevice)
 export ASR_LANGUAGE=auto         # auto/en/ja/zh/ko/yue
 ros2 topic echo /heard_text

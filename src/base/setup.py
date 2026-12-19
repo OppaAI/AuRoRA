@@ -42,6 +42,7 @@ setup(
             "webui_node = base.webui_node:main",
             "display_node = base.display_node:main",
             "camera_node = base.camera_node:main",
+            "oak_node = base.oak_node:main",
         ],
     },
 )

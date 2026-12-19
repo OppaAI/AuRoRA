@@ -1,0 +1,16 @@
+# ROS 2 params file for oak_node (passed via launch parameters=).
+# DepthAI v3 (pip depthai in ~/AuRoRA/.venv on the Jetson).
+# Cliff thresholds are UNTUNED: /oak/cliff is publish-only, safety
+# does not gate on it yet. Tune on the real floor/stair edge first.
+oak_node:
+  ros__parameters:
+    color_width: 640
+    color_height: 400
+    depth_width: 640
+    depth_height: 400
+    fps: 15.0
+    frame_id: oak_link
+    retry_s: 8.0        # device absent/boot fail -> retry period
+    stale_s: 3.0        # no frames this long -> reconnect
+    cliff_far_mm: 1500  # lower-band median beyond this = drop
+    cliff_min_valid_frac: 0.25

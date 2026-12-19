@@ -3,7 +3,7 @@ reasoner, find-master mission, ASR.
 
 speech:=false / pantilt:=false / reasoner:=false /
 find_master:=false / asr:=false / webui:=false /
-display:=false / camera:=false / lidar:=false to opt out.
+display:=false / camera:=false / oak:=false / lidar:=false to opt out.
 Nav2/SLAM roadmap step 3-4.
 
 Notes:
@@ -12,8 +12,10 @@ Notes:
   ~/nav2_deps/install/setup.bash sourced before this launch
   (nav2_util / bond / diagnostic_updater stubs) — see
   src/ldrobot-lidar-ros2 for the driver sources.
-- OAK-D (DepthAI) is NOT included: its firmware boot requires
-  a USB 3 link; the robot hub negotiates USB 2.0.
+- oak:=true starts oak_node (DepthAI v3 color+depth+cliff).
+  Graceful if the OAK-D/depthai is absent: logs, retries, robot
+  runs without it. Boot needs a USB 3 link (SUPER) + udev rules
+  for 03e7:2485 and 03e7:f63b — see README OAK-D section.
 """
 import os
 
@@ -33,6 +35,7 @@ def generate_launch_description():
     sensors = os.path.join(share, "config", "sensors.yaml")
     display = os.path.join(share, "config", "display.yaml")
     camera = os.path.join(share, "config", "camera.yaml")
+    oak = os.path.join(share, "config", "oak.yaml")
     return LaunchDescription([
         DeclareLaunchArgument("speech", default_value="true"),
         DeclareLaunchArgument("pantilt", default_value="true"),
@@ -42,6 +45,7 @@ def generate_launch_description():
         DeclareLaunchArgument("webui", default_value="true"),
         DeclareLaunchArgument("display", default_value="true"),
         DeclareLaunchArgument("camera", default_value="true"),
+        DeclareLaunchArgument("oak", default_value="true"),
         DeclareLaunchArgument("lidar", default_value="true"),
         Node(package="base", executable="safety_node",
              name="safety_node"),
@@ -73,6 +77,9 @@ def generate_launch_description():
         Node(package="base", executable="camera_node",
              name="camera_node", parameters=[camera],
              condition=IfCondition(LaunchConfiguration("camera"))),
+        Node(package="base", executable="oak_node",
+             name="oak_node", parameters=[oak],
+             condition=IfCondition(LaunchConfiguration("oak"))),
         # D500 lidar: bringup launch + lifecycle configure/activate.
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(

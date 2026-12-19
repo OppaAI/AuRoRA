@@ -131,13 +131,56 @@ timeouts are `find_master_node` parameters (`stop_distance_m`,
 `describe_timeout_s`, ...; defaults in `find_master_core.py`).
 
 Hardware-unverified: no person-detection publisher exists yet
-(YOLO `.blob` + DepthAI driver TODO on Jetson — until then feed
+(YOLO `.blob` TODO on Jetson; oak_node color/depth/cliff live — until then feed
 `person_detection` by hand to test); Nav2/map not used by this
 mission (bearing steering only, no obstacle avoidance beyond the
 safety gate); reasoner endpoint (`REASONER_ENDPOINT`) unset means
 fallback line; camera frame capture unwired, so today the VLM
 receives `frame: null` plus pan/tilt label unless something
 publishes `camera_frame`. Code + unit tests only so far.
+
+## OAK-D (DepthAI v3)
+
+`oak_node` starts with `base.launch.py` (`oak:=false` to opt out).
+Color + stereo depth on-device, depth aligned to color:
+
+- `/oak/color/image_raw` — `sensor_msgs/Image` bgr8, 640x400 @ 15 fps
+- `/oak/depth/image_raw` — `sensor_msgs/Image` 16UC1, mm, 640x400
+- `/oak/cliff` — `std_msgs/Bool`, drop suspected from the lower-front
+  depth band (median far / mostly no-return). **Publish-only:
+  thresholds in `config/oak.yaml` are untuned and safety does not
+  gate velocity on it yet.** Tune on the real floor/stair edge first.
+- `/oak/status` — `std_msgs/String`, `booted usb=SUPER` or
+  `not-ready: <reason>` (republished 1 Hz)
+
+Params: `src/base/config/oak.yaml` (sizes, fps, retry/stale,
+cliff thresholds). Missing depthai/device/boot failure never
+crashes the launch: the node logs, publishes not-ready + cliff
+true, retries every `retry_s`; a dropped device reconnects.
+
+Needs: DepthAI 3.3.0 (`pip install depthai` in `~/AuRoRA/.venv`),
+a USB 3 link, and udev rules for BOTH ids in
+`/etc/udev/rules.d/99-luxonis.rules`:
+
+```
+SUBSYSTEM=="usb", ATTRS{idVendor}=="03e7", ATTRS{idProduct}=="2485", MODE="0666", GROUP="plugdev"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="03e7", ATTRS{idProduct}=="f63b", MODE="0666", GROUP="plugdev"
+```
+
+Then `sudo udevadm control --reload-rules && sudo udevadm trigger`
+and replug. Idle `03e7:2485` at 480M is the normal bootloader
+state; speed trains to SUPER only after firmware boot. Boot test:
+`timeout 30 python3 -c "import depthai as dai; p=dai.Pipeline(); d=p.getDefaultDevice(); print(d.getDeviceInfo(), d.getUsbSpeed())"`
+— want `X_LINK_BOOTED ... UsbSpeed.SUPER`, exit 0. Verify live:
+
+```bash
+ros2 topic hz /oak/color/image_raw /oak/depth/image_raw
+ros2 topic echo /oak/status
+ros2 topic echo /oak/cliff
+```
+
+YOLO `.blob` person detection is still TODO (not in oak_node yet);
+`person_detection` remains unfed until that lands.
 
 ## Status
 

@@ -231,15 +231,21 @@ def step_lidar():
 
 def step_oakd():
     topics = ros2_topics()
-    missing = [t for t in ("/oakd/depth", "/oakd/detections")
+    missing = [t for t in ("/oak/color/image_raw",
+                           "/oak/depth/image_raw", "/oak/status")
                if t not in topics]
     if missing:
-        raise SkipStep(f"missing topics {missing} — DepthAI driver / "
-                       "YOLO .blob not running yet")
-    print("Stand in front of the robot...")
-    det = ros2_echo_once("/oakd/detections", timeout=15)
-    print(det[:800])
-    return "depth+detections topics live"
+        raise SkipStep(f"missing topics {missing} — oak_node not "
+                       "running (launch with oak:=true)")
+    status = ros2_echo_once("/oak/status", timeout=10)
+    print(f"oak status: {status[:200]}")
+    if "booted" not in status:
+        raise SkipStep("OAK-D not booted — check USB3 link + udev "
+                       "rules 03e7:2485/f63b, see README")
+    print("Stand in front of the robot, then near a drop edge...")
+    cliff = ros2_echo_once("/oak/cliff", timeout=10)
+    print(f"cliff: {cliff[:200]} (publish-only, untuned)")
+    return "color+depth+status live (YOLO .blob still TODO)"
 
 
 def _echo_string_data(topic, timeout=15):

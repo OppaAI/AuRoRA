@@ -33,8 +33,9 @@ STEPS = [
      "Nearest obstacle shown; drive slowly at a wall, must stop "
      "before 0.30 m.",
      "Slow only, supervised, hand ready. Do not ram the wall."),
-    ("oakd", "OAK-D depth + person YOLO",
-     "Depth topic and person detection checked; stand in front.",
+    ("oakd", "OAK-D color + depth + cliff",
+     "Boot status, color/depth topics, cliff flag checked; "
+     "stand in front, then near a drop edge.",
      ""),
     ("reasoner", "Cosmos / reasoner describe",
      "Describe request sent; reply shown. Skipped if no endpoint.",

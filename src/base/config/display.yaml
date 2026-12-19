@@ -13,5 +13,7 @@ display_node:
     splash_s: 2.0
     # Panel mounted sideways: render landscape, rotate 270
     rotate_deg: 270
-    # face = animated robot face; status = text rows screen
-    display_mode: face
+    # face = animated robot face; status = text rows screen;
+    # gif = Mochi GIF animations from gif_dir (personal use)
+    display_mode: gif
+    gif_dir: ~/mochi_gifs

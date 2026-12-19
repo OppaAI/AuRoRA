@@ -34,9 +34,14 @@ return to dock.
 ```bash
 colcon build --symlink-install
 source install/setup.bash
+export ROS_DOMAIN_ID=34      # AuRoRA domain; topic checks need it too
 ros2 launch base base.launch.py
 ros2 run base bench          # sim; --live drives tracks
 ```
+
+Every terminal that talks to the robot (launch, `ros2 topic ...`,
+hwtest, teleop) must use the same `ROS_DOMAIN_ID=34`; the default
+domain 0 sees no AuRoRA topics.
 
 Package lives in `src/base/` (ament_python). Nodes:
 `safety_node`, `motor_bridge`, `mission_node`, `reasoner_node`,
@@ -139,6 +144,47 @@ fallback line; camera frame capture unwired, so today the VLM
 receives `frame: null` plus pan/tilt label unless something
 publishes `camera_frame`. Code + unit tests only so far.
 
+## LiDAR (D500, own driver)
+
+`lidar_node` starts with `base.launch.py` (`lidar:=false` to opt
+out). Own serial parser (`base/lidar_core.py`) for the LDROBOT
+D500 kit (STL-19P sensor, LD19-family protocol): UART 230400 8N1,
+47-byte packets, CRC-8. No third-party ROS driver package — the
+old `ldlidar_node` submodule never landed as a gitlink and its
+`.gitmodules` was removed, which broke launch; that path is gone.
+
+- `/scan` — `sensor_msgs/LaserScan`, frame `lidar_link`, 720 bins,
+  angle 0 = front, counter-clockwise positive (the lidar reports
+  clockwise angles; the driver negates them), range 0.03–12 m,
+  empty/no-return bins are `inf`. Feeds `safety_node` front arc,
+  SLAM, and Nav2 (`scan_topic: /scan`).
+- `/lidar/status` — `std_msgs/String`, `running port=... baud=...
+  speed=...deg/s` or `not-ready: <reason>` (republished 1 Hz)
+
+Params: `src/base/config/lidar.yaml` (port, baud, frame, bins,
+range, `angle_offset_deg` mounting yaw, retry/stale). Missing
+port, permission denied, or no packets never crashes the launch:
+the node logs, publishes not-ready, retries every `retry_s`.
+
+Port: the D500 kit USB adapter is usually `/dev/ttyUSB0`, but that
+number moves when other USB serial devices come and go. Check
+`ls -l /dev/ttyUSB* /dev/serial/by-id/` and either set `port:` to
+the stable by-id path or `port: auto` (picks the CP210x/Silicon
+Labs adapter). Serial permission needs the `dialout` group (see
+Troubleshooting). The lidar must be spinning — it streams on its
+own once powered, no start command. Verify live (launch running
+in another terminal):
+
+```bash
+export ROS_DOMAIN_ID=34
+ros2 topic hz /scan
+ros2 topic echo /lidar/status
+ros2 topic echo /nearest_obstacle_m
+```
+
+Want ~10 Hz scans, `running ... speed=` near 3600 deg/s, and
+nearest obstacle dropping as a wall approaches the front arc.
+
 ## OAK-D (DepthAI v3)
 
 `oak_node` starts with `base.launch.py` (`oak:=false` to opt out).
@@ -174,7 +220,9 @@ state; speed trains to SUPER only after firmware boot. Boot test:
 — want `X_LINK_BOOTED ... UsbSpeed.SUPER`, exit 0. Verify live:
 
 ```bash
-ros2 topic hz /oak/color/image_raw /oak/depth/image_raw
+export ROS_DOMAIN_ID=34
+ros2 topic hz /oak/color/image_raw
+ros2 topic hz /oak/depth/image_raw
 ros2 topic echo /oak/status
 ros2 topic echo /oak/cliff
 ```

@@ -43,6 +43,7 @@ setup(
             "display_node = base.display_node:main",
             "camera_node = base.camera_node:main",
             "oak_node = base.oak_node:main",
+            "lidar_node = base.lidar_node:main",
         ],
     },
 )

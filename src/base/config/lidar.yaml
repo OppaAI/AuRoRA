@@ -1,0 +1,19 @@
+# ROS 2 params file for lidar_node (passed via launch parameters=).
+# LDROBOT D500 (STL-19P, LD19-family protocol): UART 230400 8N1,
+# streams once spinning, own parser in base/lidar_core.py.
+# port: D500 kit USB adapter is usually /dev/ttyUSB0, but that
+# number moves when other USB serial devices come and go. Prefer
+# the stable path from: ls -l /dev/serial/by-id/
+# (port: auto picks the CP210x/Silicon Labs by-id entry.)
+lidar_node:
+  ros__parameters:
+    port: /dev/ttyUSB0
+    baud: 230400
+    frame_id: lidar_link
+    scan_topic: /scan
+    bins: 720               # 0.5 deg/bin, angle 0 = front, CCW +
+    range_min_m: 0.03
+    range_max_m: 12.0
+    angle_offset_deg: 0.0   # mounting yaw correction, clockwise +
+    retry_s: 8.0            # port absent/permission -> retry period
+    stale_s: 3.0            # no packets this long -> reopen port

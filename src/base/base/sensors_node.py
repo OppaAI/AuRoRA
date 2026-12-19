@@ -1,8 +1,7 @@
-"""D500 LiDAR /scan + OAK-D depth/image/YOLO topics. Stub drivers.
+"""Nearest-obstacle + freshness from /scan (lidar_node).
 
-Topics: /scan LaserScan, /oakd/depth, /oakd/image, /oakd/detections.
-Real drivers: TODO install D500 + depthai ROS packages on Jetson,
-verify topic names. This node republishes nearest obstacle + stale flag.
+Republishes nearest_obstacle_m + sensors_fresh for hwtest/WebUI.
+OAK-D topics live in oak_node; YOLO detections still TODO.
 """
 try:
     import rclpy

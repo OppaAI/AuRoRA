@@ -1,8 +1,7 @@
 # ROS 2 params file for sensors_node (passed via launch parameters=).
-# Reference (not params, TODO verify on Jetson): D500 lidar frame
-# lidar_link; OAK-D depth /oakd/depth, image /oakd/image,
-# detections /oakd/detections, frame oakd_link, YOLO on VPU;
-# safety stop 0.30 m / slow 0.60 m (safety_node defaults).
+# /scan comes from lidar_node (config/lidar.yaml, frame
+# lidar_link); OAK-D topics from oak_node (config/oak.yaml).
+# Safety stop 0.30 m / slow 0.60 m (safety_node defaults).
 sensors_node:
   ros__parameters:
     scan_topic: /scan

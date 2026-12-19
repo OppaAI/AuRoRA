@@ -218,6 +218,19 @@ def step_teleop():
 
 
 def step_lidar():
+    topics = ros2_topics()
+    missing = [t for t in ("/scan", "/lidar/status")
+               if t not in topics]
+    if missing:
+        raise SkipStep(f"missing topics {missing} — lidar_node not "
+                       "running (launch with lidar:=true)")
+    status = ros2_echo_once("/lidar/status", timeout=10)
+    print(f"lidar status: {status[:200]}")
+    if "running" not in status:
+        raise SkipStep("lidar not running — check port/baud in "
+                       "config/lidar.yaml, ls -l /dev/ttyUSB* "
+                       "/dev/serial/by-id/, dialout group, "
+                       "lidar spinning; see README LiDAR")
     near = ros2_echo_once("/nearest_obstacle_m", timeout=10)
     print(f"nearest_obstacle_m: {near}")
     print("Now drive SLOWLY toward a wall (L2 + stick). Safety must "

@@ -7,11 +7,10 @@ display:=false / camera:=false / oak:=false / lidar:=false to opt out.
 Nav2/SLAM roadmap step 3-4.
 
 Notes:
-- lidar:=true starts the LDROBOT D500 driver (ldlidar bringup)
-  and auto-configures/activates its lifecycle node. Requires
-  ~/nav2_deps/install/setup.bash sourced before this launch
-  (nav2_util / bond / diagnostic_updater stubs) — see
-  src/ldrobot-lidar-ros2 for the driver sources.
+- lidar:=true starts lidar_node, the own D500 (STL-19P/LD19
+  protocol) serial driver publishing /scan. Graceful if the
+  port is absent/wrong: logs, publishes /lidar/status not-ready,
+  retries. Port/baud in config/lidar.yaml — see README LiDAR.
 - oak:=true starts oak_node (DepthAI v3 color+depth+cliff).
   Graceful if the OAK-D/depthai is absent: logs, retries, robot
   runs without it. Boot needs a USB 3 link (SUPER) + udev rules
@@ -21,10 +20,7 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, ExecuteProcess,
-                            IncludeLaunchDescription, TimerAction)
-from launch.launch_description_sources import (
-    PythonLaunchDescriptionSource)
+from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -36,6 +32,7 @@ def generate_launch_description():
     display = os.path.join(share, "config", "display.yaml")
     camera = os.path.join(share, "config", "camera.yaml")
     oak = os.path.join(share, "config", "oak.yaml")
+    lidar = os.path.join(share, "config", "lidar.yaml")
     return LaunchDescription([
         DeclareLaunchArgument("speech", default_value="true"),
         DeclareLaunchArgument("pantilt", default_value="true"),
@@ -80,26 +77,7 @@ def generate_launch_description():
         Node(package="base", executable="oak_node",
              name="oak_node", parameters=[oak],
              condition=IfCondition(LaunchConfiguration("oak"))),
-        # D500 lidar: bringup launch + lifecycle configure/activate.
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                os.path.join(
-                    get_package_share_directory("ldlidar_node"),
-                    "launch", "ldlidar_bringup.launch.py")),
-            condition=IfCondition(LaunchConfiguration("lidar"))),
-        TimerAction(
-            period=12.0,
-            condition=IfCondition(LaunchConfiguration("lidar")),
-            actions=[
-                ExecuteProcess(
-                    cmd=["ros2", "lifecycle", "set", "/ldlidar_node",
-                         "configure"],
-                    output="log"),
-                TimerAction(
-                    period=4.0,
-                    actions=[ExecuteProcess(
-                        cmd=["ros2", "lifecycle", "set", "/ldlidar_node",
-                             "activate"],
-                        output="log")]),
-            ]),
+        Node(package="base", executable="lidar_node",
+             name="lidar_node", parameters=[lidar],
+             condition=IfCondition(LaunchConfiguration("lidar"))),
     ])

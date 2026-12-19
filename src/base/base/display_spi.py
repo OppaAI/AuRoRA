@@ -82,6 +82,41 @@ class SpiDev:
                     struct.pack("I", int(self._max_speed_hz)))
 
     # --- transfer ---
+    def writebytes2(self, data) -> None:
+        """Write bytes as ONE SPI message, CS held across chunks.
+
+        Mirrors spidev.writebytes2: the 4096-byte blocks go out as
+        transfers of a single SPI_IOC_MESSAGE(n) with cs_change=0,
+        so chip-select never toggles mid-frame.
+        """
+        payload = bytes(data)
+        chunks = [payload[s:s + _CHUNK]
+                  for s in range(0, len(payload), _CHUNK)] or [b""]
+        buffers = []
+        transfers = b""
+        for chunk in chunks:
+            tx_buf = (ctypes.c_ubyte * len(chunk)).from_buffer_copy(chunk)
+            rx_buf = (ctypes.c_ubyte * len(chunk))()
+            buffers.append((tx_buf, rx_buf))
+            transfers += struct.pack(
+                "QQIIHBBBBBB",
+                ctypes.addressof(tx_buf),
+                ctypes.addressof(rx_buf),
+                len(chunk),
+                int(self._max_speed_hz),
+                0,                  # delay_usecs
+                self._bits_per_word,
+                0,                  # cs_change: hold CS between chunks
+                0,                  # tx_nbits
+                0,                  # rx_nbits
+                0,                  # word_delay_usecs
+                0,                  # pad
+            )
+        # SPI_IOC_MESSAGE(n) = _IOW('k', 0, char[32*n])
+        request = 0x40006B00 | (len(transfers) << 16)
+        buf = ctypes.create_string_buffer(transfers, len(transfers))
+        fcntl.ioctl(self._fd, request, buf)
+
     def writebytes(self, data) -> None:
         """Write bytes to the bus (chunked like the vendor driver)."""
         payload = bytes(data)

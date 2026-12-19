@@ -262,3 +262,87 @@ def test_lcd_reset_waits_120ms(monkeypatch):
     monkeypatch.setattr(wl.time, "sleep", sleeps.append)
     lcd.reset()
     assert sleeps and all(s >= 0.12 for s in sleeps)
+
+
+def test_reinit_due_self_heal_interval():
+    from base.display_core import reinit_due
+    assert not reinit_due(100.0, 90.0, 30.0)
+    assert reinit_due(120.0, 90.0, 30.0)
+    assert reinit_due(200.0, 90.0, 30.0)
+    assert not reinit_due(200.0, 90.0, 0.0)   # disabled
+
+
+def test_spi_writebyte_prefers_writebytes2_cs_held():
+    from base.vendor_lcdconfig import RaspberryPi
+    calls = []
+
+    class FakeSpi:
+        def writebytes(self, data):
+            calls.append(("writebytes", len(data)))
+
+        def writebytes2(self, data):
+            calls.append(("writebytes2", len(data)))
+
+    lcd = RaspberryPi.__new__(RaspberryPi)
+    lcd.SPI = FakeSpi()
+    lcd.spi_writebyte([0] * 134400)
+    assert calls == [("writebytes2", 134400)]
+
+
+def test_show_image_one_transfer_dc_high_once():
+    # Regression: frame went out as 33 writebytes chunks, CS
+    # toggling each time; face deformed then panel went black.
+    import numpy as np
+    from PIL import Image
+
+    import base.waveshare_lcd as wl
+    lcd = wl.WaveshareLCD15.__new__(wl.WaveshareLCD15)
+    lcd.np = np
+    lcd.DC_PIN = 25
+
+    class FakeGPIO:
+        HIGH = 1
+        LOW = 0
+
+    lcd.GPIO = FakeGPIO
+    events = []
+    lcd.SetWindows = lambda *a: events.append(("window", a))
+    lcd.digital_write = lambda pin, v: events.append(("dc", pin, v))
+    lcd.spi_writebyte = lambda data: events.append(("spi", len(data)))
+    lcd.ShowImage(Image.new("RGB", (240, 280), (10, 20, 30)))
+    assert events == [("window", (0, 0, 240, 280)),
+                      ("dc", 25, 1), ("spi", 240 * 280 * 2)]
+
+
+def test_module_init_stops_previous_pwm_on_reinit():
+    from base.vendor_lcdconfig import RaspberryPi
+    events = []
+
+    class FakePWM:
+        def __init__(self, pin, freq):
+            events.append(("pwm_new", pin, freq))
+
+        def start(self, duty):
+            events.append(("pwm_start", duty))
+
+        def stop(self):
+            events.append(("pwm_stop",))
+
+    class FakeGPIO:
+        OUT = 0
+
+        @staticmethod
+        def setup(pin, mode):
+            pass
+
+        PWM = FakePWM
+
+    lcd = RaspberryPi.__new__(RaspberryPi)
+    lcd.GPIO = FakeGPIO
+    lcd.RST_PIN, lcd.DC_PIN, lcd.BL_PIN = 27, 25, 12
+    lcd.BL_freq = 1000
+    lcd.SPI = None
+    lcd.module_init()
+    lcd.module_init()          # periodic self-heal re-init
+    assert events.count(("pwm_stop",)) == 1
+    assert events.count(("pwm_start", 100)) == 2

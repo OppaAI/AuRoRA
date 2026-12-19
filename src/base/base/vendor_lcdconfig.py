@@ -72,7 +72,16 @@ class RaspberryPi:
 
     def spi_writebyte(self, data):
         if self.SPI!=None :
-            self.SPI.writebytes(data)
+            # writebytes2 keeps CS asserted across the 4096-byte
+            # spidev blocks; plain writebytes toggles CS per chunk,
+            # and a CS/DC glitch mid-RAMWR can corrupt the frame or
+            # be read as a sleep/display-off command (deformed face,
+            # then black, no SPI error).  Fall back when unavailable.
+            write2 = getattr(self.SPI, "writebytes2", None)
+            if write2 is not None:
+                write2(data)
+            else:
+                self.SPI.writebytes(data)
     def bl_DutyCycle(self, duty):
         self._pwm.ChangeDutyCycle(duty)
         
@@ -83,6 +92,14 @@ class RaspberryPi:
         self.GPIO.setup(self.RST_PIN, self.GPIO.OUT)
         self.GPIO.setup(self.DC_PIN, self.GPIO.OUT)
         self.GPIO.setup(self.BL_PIN, self.GPIO.OUT)
+        # Init() now also runs periodically (self-heal); stop the
+        # previous PWM before recreating it on the same pin.
+        old_pwm = getattr(self, "_pwm", None)
+        if old_pwm is not None:
+            try:
+                old_pwm.stop()
+            except Exception:
+                pass
         self._pwm=self.GPIO.PWM(self.BL_PIN,self.BL_freq)
         self._pwm.start(100)
         if self.SPI!=None :

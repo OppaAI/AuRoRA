@@ -8,7 +8,8 @@ display_node:
     dc_pin: 25
     rst_pin: 27
     bl_pin: 12
-    refresh_hz: 5.0  # face animation + volume lips (SPI frame ~0.2 s)
+    refresh_hz: 3.0  # frame is 134400B = ~0.22s at 5MHz; 5Hz saturated the bus
+    reinit_s: 30.0   # self-heal full LCD Init (glitch -> sleep/black); 0=off
     retry_s: 30.0
     splash_s: 2.0
     # Panel mounted sideways: render landscape, rotate 270

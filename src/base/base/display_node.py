@@ -21,8 +21,8 @@ from std_msgs.msg import Bool, Float32, String
 from PIL import Image
 
 from .display_core import (FACE_Y_OFFSET, RobotStatus,
-                           format_display_status, render_face,
-                           render_splash, render_status)
+                           format_display_status, reinit_due,
+                           render_face, render_splash, render_status)
 
 
 class DisplayNode(Node):
@@ -39,6 +39,7 @@ class DisplayNode(Node):
         self.declare_parameter("bl_pin", 12)
         self.declare_parameter("refresh_hz", 5.0)
         self.declare_parameter("retry_s", 30.0)
+        self.declare_parameter("reinit_s", 30.0)
         self.declare_parameter("splash_s", 2.0)
         self.declare_parameter("rotate_deg", 90)
         self.declare_parameter("display_mode", "face")
@@ -47,6 +48,7 @@ class DisplayNode(Node):
         self.enabled = bool(self.get_parameter("enabled").value)
         self.refresh_hz = max(0.5, float(self.get_parameter("refresh_hz").value))
         self.retry_s = float(self.get_parameter("retry_s").value)
+        self.reinit_s = float(self.get_parameter("reinit_s").value)
         self.splash_s = float(self.get_parameter("splash_s").value)
 
         self.status = RobotStatus()
@@ -63,6 +65,8 @@ class DisplayNode(Node):
         self._last_image = None
         self._frames = 0
         self._connect_attempts = 0
+        self._reinits = 0
+        self._last_reinit = time.monotonic()
         self._status_pub = self.create_publisher(String, "display/status", 10)
 
         self.create_subscription(Float32, "nearest_obstacle_m",
@@ -150,6 +154,9 @@ class DisplayNode(Node):
             ready=self._lcd is not None, frames=self._frames,
             state=self.status.state()[0], error=self._lcd_error,
             retry_in_s=self._retry_at - time.monotonic())
+        if self._lcd is not None:
+            msg.data += (f" reinits={self._reinits} "
+                         f"spi={int(self.get_parameter('spi_freq').value)}Hz")
         self._status_pub.publish(msg)
 
     # --- hardware ---
@@ -175,10 +182,12 @@ class DisplayNode(Node):
             lcd.Init()
             lcd.clear()
             self._lcd = lcd
+            self._last_reinit = time.monotonic()
             self._lcd_error = ""
             self.get_logger().info(
                 f"LCD ready: {lcd.width}x{lcd.height} on "
                 f"spidev{spi_bus}.{spi_device} "
+                f"spi_freq={int(self.get_parameter('spi_freq').value)}Hz "
                 f"(DC={self.get_parameter('dc_pin').value}, "
                 f"RST={self.get_parameter('rst_pin').value}, "
                 f"BL={self.get_parameter('bl_pin').value})")
@@ -229,6 +238,31 @@ class DisplayNode(Node):
 
         if not self.enabled or self._lcd is None:
             return
+        # Self-heal: a glitched SPI command can sleep/blank the
+        # ST7789 while ShowImage keeps succeeding (deformed face,
+        # then black, status still ready).  Full Init() every
+        # reinit_s (0 disables) recovers without a restart.
+        if reinit_due(now, self._last_reinit, self.reinit_s):
+            self._last_reinit = now
+            try:
+                self._lcd.Init()
+                self._reinits += 1
+                self.get_logger().info(
+                    f"LCD periodic re-init #{self._reinits} "
+                    f"(every {self.reinit_s:.0f}s, "
+                    f"spi_freq={int(self.get_parameter('spi_freq').value)}Hz)")
+            except Exception as exc:
+                self.get_logger().warn(
+                    f"LCD re-init failed after {self._frames} frames: "
+                    f"{type(exc).__name__}: {exc}")
+                try:
+                    self._lcd.module_exit()
+                except Exception:
+                    pass
+                self._lcd = None
+                self._lcd_error = f"{type(exc).__name__}: {exc}"
+                self._retry_at = now + self.retry_s
+                return
         if now - self._last_draw < 1.0 / self.refresh_hz:
             return
         self._last_draw = now

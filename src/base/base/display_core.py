@@ -136,6 +136,17 @@ def format_display_status(ready: bool, frames: int, state: str,
             f"error={error or 'unknown'}")
 
 
+def reinit_due(now: float, last_reinit: float, interval_s: float) -> bool:
+    """True when the panel self-heal re-init is due.
+
+    A corrupted SPI command (DC/CS glitch) can put the ST7789 to
+    sleep or turn the display off while frames keep pushing without
+    error -- face deforms, then black, /display/status still ready.
+    Periodic full Init() recovers it; interval <= 0 disables.
+    """
+    return interval_s > 0 and (now - last_reinit) >= interval_s
+
+
 def format_footer(status: RobotStatus) -> str:
     minutes, seconds = divmod(int(max(0.0, status.uptime_s)), 60)
     hours, minutes = divmod(minutes, 60)

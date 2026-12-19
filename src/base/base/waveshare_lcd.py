@@ -260,16 +260,18 @@ class WaveshareLCD15(RaspberryPi):
         
         pix = pix.flatten().tolist()
         self.SetWindows ( 0, 0, self.width, self.height)
+        # DC high once, whole frame in ONE transfer: spi_writebyte
+        # uses writebytes2, so CS stays asserted for all 134400
+        # bytes instead of toggling every 4096 (glitch = deformed
+        # frame, then panel asleep/black with no SPI error).
         self.digital_write(self.DC_PIN,self.GPIO.HIGH)
-        for i in range(0,len(pix),4096):
-            self.spi_writebyte(pix[i:i+4096])		
+        self.spi_writebyte(pix)
             
     def clear(self):
         """Clear contents of image buffer"""
         _buffer = [0xff]*(self.width * self.height * 2)
         self.SetWindows ( 0, 0, self.width, self.height)
         self.digital_write(self.DC_PIN,self.GPIO.HIGH)
-        for i in range(0,len(_buffer),4096):
-            self.spi_writebyte(_buffer[i:i+4096])	        
+        self.spi_writebyte(_buffer)
         
 

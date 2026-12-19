@@ -28,13 +28,19 @@ class WaveshareLCD15(RaspberryPi):
         self.spi_writebyte([val])	
         
     def reset(self):
-        """Reset the display"""
+        """Reset the display.
+
+        ST7789 reset-cancel time is 120 ms when the reset lands in
+        Sleep-Out mode (warm restart); the vendor 10 ms waits left
+        the panel black after a robot restart while frames pushed
+        fine.  Use 120 ms around the pulse.
+        """
         self.GPIO.output(self.RST_PIN,self.GPIO.HIGH)
-        time.sleep(0.01)
+        time.sleep(0.12)
         self.GPIO.output(self.RST_PIN,self.GPIO.LOW)
-        time.sleep(0.01)
+        time.sleep(0.12)
         self.GPIO.output(self.RST_PIN,self.GPIO.HIGH)
-        time.sleep(0.01)
+        time.sleep(0.12)
         
     def Init(self):
         """Initialize dispaly"""  
@@ -205,9 +211,18 @@ class WaveshareLCD15(RaspberryPi):
         
         self.command(0x21)
 
+        # Sleep-Out needs 120 ms for charge pumps/rails to settle
+        # before Display-On; vendor code sent 0x29 immediately,
+        # which can leave a cold/warm-restarted panel black even
+        # though SPI frames push without error.
         self.command(0x11)
+        time.sleep(0.12)
 
         self.command(0x29)
+        time.sleep(0.02)
+        # Re-assert backlight full after init (PWM BCM12, started
+        # in module_init) in case anything disturbed it.
+        self.bl_DutyCycle(100)
   
     def SetWindows(self, Xstart, Ystart, Xend, Yend):
         #set the X coordinates

@@ -219,3 +219,46 @@ def test_vendor_lcd_opens_spi_lazily_not_at_import():
 
     from base.vendor_lcdconfig import RaspberryPi
     assert inspect.signature(RaspberryPi.__init__).parameters["spi"].default is None
+
+
+def test_lcd_init_waits_after_sleep_out_before_display_on(monkeypatch):
+    # Regression: vendor Init sent DISPON (0x29) immediately after
+    # SLPOUT (0x11) and used 10 ms reset waits; panel stayed black
+    # after restart while /display/status showed frames pushing.
+    import base.waveshare_lcd as wl
+
+    events = []
+    lcd = wl.WaveshareLCD15.__new__(wl.WaveshareLCD15)
+    lcd.module_init = lambda: events.append("module_init")
+    lcd.reset = lambda: events.append("reset")
+    lcd.command = lambda c: events.append(("cmd", c))
+    lcd.data = lambda v: events.append(("data", v))
+    lcd.bl_DutyCycle = lambda d: events.append(("bl", d))
+    monkeypatch.setattr(wl.time, "sleep",
+                        lambda s: events.append(("sleep", s)))
+    lcd.Init()
+    i = events.index(("cmd", 0x11))
+    assert events[i + 1][0] == "sleep" and events[i + 1][1] >= 0.12
+    assert events[i + 2] == ("cmd", 0x29)
+    assert ("bl", 100) in events
+
+
+def test_lcd_reset_waits_120ms(monkeypatch):
+    import base.waveshare_lcd as wl
+
+    sleeps = []
+    lcd = wl.WaveshareLCD15.__new__(wl.WaveshareLCD15)
+    lcd.RST_PIN = 27
+
+    class FakeGPIO:
+        HIGH = 1
+        LOW = 0
+
+        @staticmethod
+        def output(pin, value):
+            pass
+
+    lcd.GPIO = FakeGPIO
+    monkeypatch.setattr(wl.time, "sleep", sleeps.append)
+    lcd.reset()
+    assert sleeps and all(s >= 0.12 for s in sleeps)

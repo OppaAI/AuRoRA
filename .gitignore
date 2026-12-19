@@ -8,3 +8,9 @@ log/
 maps/*.pgm
 maps/*.yaml
 .env
+
+# Waveshare vendor demo dump (third-party drivers/assets stay out of this repo)
+/1inch5_LCD_test.py
+/lib/
+/pic/
+/Font/

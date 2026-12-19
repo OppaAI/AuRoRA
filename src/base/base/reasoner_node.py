@@ -70,21 +70,50 @@ def socket_client(socket_path, model="cosmos3-edge", timeout=30.0,
     OpenAI chat completions over the Embedl Unix socket."""
     factory = connection_factory or UnixHTTPConnection
 
-    def client(frame, prompt):
-        body = json.dumps(
-            build_chat_payload(frame, prompt, model)).encode()
+    def _post(payload):
+        body = json.dumps(payload).encode()
         conn = factory(socket_path, timeout=timeout)
         try:
             conn.request("POST", "/v1/chat/completions", body=body,
                          headers={"Content-Type": "application/json"})
             resp = conn.getresponse()
-            raw = resp.read().decode()
-            if resp.status != 200:
-                raise OSError(
-                    f"reasoner socket HTTP {resp.status}: {raw[:200]}")
+            return resp.status, resp.read().decode()
         finally:
             conn.close()
-        return parse_chat_response(json.loads(raw))
+
+    def client(frame, prompt):
+        # Attempt chain on HTTP 400 (payload rejected): full payload,
+        # then no system message, then text-only. Minimal text-only
+        # payload is proven live against Embedl; image/system parts
+        # are the suspects. Every rejection body is logged in full
+        # (bounded) so the next failure is diagnosable, not "...".
+        attempts = [(frame, prompt, True)]
+        if frame:
+            attempts.append((frame, prompt, False))
+            attempts.append((None, prompt + "\n[The image could not "
+                             "be processed by the vision server. "
+                             "Answer from text only; if asked to "
+                             "describe what you see, say plainly "
+                             "that you cannot see the image yet.]",
+                             False))
+        else:
+            attempts.append((None, prompt, False))
+        last = ""
+        for i, (fr, pr, system) in enumerate(attempts):
+            status, raw = _post(build_chat_payload(
+                fr, pr, model, system=system))
+            if status == 200:
+                if i:
+                    log.warning("reasoner payload attempt %d/%d "
+                                "succeeded after HTTP 400 fallback",
+                                i + 1, len(attempts))
+                return parse_chat_response(json.loads(raw))
+            last = raw[:500]
+            log.warning("reasoner socket HTTP %d attempt %d/%d: %s",
+                        status, i + 1, len(attempts), last)
+            if status != 400:
+                break
+        raise OSError(f"reasoner socket HTTP {status}: {last}")
 
     return client
 
@@ -114,12 +143,12 @@ class Reasoner:
         except Exception as exc:  # endpoint down must not crash nav
             if chat:
                 return {"action": "chat", "reply": "",
-                        "reason": f"reasoner endpoint error: {exc}"[:200]}
+                        "reason": f"reasoner endpoint error: {exc}"[:600]}
             if describe:
                 return {"action": "describe", "description": "",
-                        "reason": f"reasoner endpoint error: {exc}"[:200]}
+                        "reason": f"reasoner endpoint error: {exc}"[:600]}
             return {"action": "wait", "place": None,
-                    "reason": f"reasoner endpoint error: {exc}"[:200]}
+                    "reason": f"reasoner endpoint error: {exc}"[:600]}
         if chat:
             return validate_chat(raw)
         if describe:

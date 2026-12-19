@@ -172,7 +172,7 @@ class TestRunner:
 
     def log(self, step_id, line):
         with self._lock:
-            self.output.setdefault(step_id, []).append(str(line)[:500])
+            self.output.setdefault(step_id, []).append(str(line)[:2000])
             self.output[step_id] = self.output[step_id][-200:]
 
     def finish(self, step_id, status, detail=""):
@@ -181,7 +181,7 @@ class TestRunner:
                 status = "cancelled"
             self.status[step_id] = status
             if detail:
-                self.output.setdefault(step_id, []).append(detail[:500])
+                self.output.setdefault(step_id, []).append(detail[:2000])
             if status == "skipped":
                 self.report.record(step_id, "skip", detail)
             self.running = None

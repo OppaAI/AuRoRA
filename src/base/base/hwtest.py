@@ -301,9 +301,8 @@ def _ask_reasoner(payload, timeout=60):
 
 
 def step_reasoner():
-    if not ((os.environ.get("REASONER_SOCKET") or "").strip()
-            or (os.environ.get("REASONER_ENDPOINT") or "").strip()):
-        raise SkipStep("REASONER_SOCKET/REASONER_ENDPOINT not set")
+    # No env gate: reasoner defaults to the Embedl socket and
+    # base.launch.py autostarts Embedl (embedl:=false opts out).
     from .find_master_core import describe_context
     import json
     frame = None
@@ -315,7 +314,7 @@ def step_reasoner():
     reply = _ask_reasoner(payload, timeout=60)
     if "not configured" in reply:
         raise SkipStep("reasoner not configured: " + reply[:200])
-    print(reply[:800])
+    print(reply[:2000])
     return "reasoner replied"
 
 def step_cam_cosmos():

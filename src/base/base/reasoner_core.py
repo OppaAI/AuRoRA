@@ -99,17 +99,50 @@ def _system_prompt():
     return (soul + "\n\n" + hard) if soul else hard
 
 
-def build_chat_payload(frame, prompt, model="cosmos3-edge"):
-    """Translate (frame, prompt) -> OpenAI chat-completions payload.
-    Frame is base64 JPEG (camera_frame) or a data URI; None = text only."""
-    content = [{"type": "text", "text": prompt}]
+def _shrink_frame(frame):
+    """Base64 JPEG -> smaller base64 JPEG (max 512px) when PIL is
+    available. A full 640x480+ frame can exceed the vision engine
+    per-image token profile and get HTTP 400; describe needs shape
+    and clothing, not pixels. Any failure returns the original."""
+    try:
+        import base64 as _b64
+        import io
+        from PIL import Image
+        raw = _b64.b64decode(frame)
+        img = Image.open(io.BytesIO(raw)).convert("RGB")
+        if max(img.size) <= 512:
+            return frame
+        img.thumbnail((512, 512))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=80)
+        return _b64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        return frame
+
+
+def build_chat_payload(frame, prompt, model="cosmos3-edge",
+                       system=True, max_tokens=256):
+    """Translate (frame, prompt) -> minimal OpenAI chat payload.
+    Frame is base64 JPEG (camera_frame) or a data URI; None = text
+    only. Image part first (TensorRT Edge-LLM documented order);
+    no optional fields beyond model/messages/max_tokens — the
+    Embedl server rejects payloads it does not like with HTTP 400
+    and text-only minimal payload is proven live."""
+    content = []
     if frame:
-        url = frame if str(frame).startswith("data:") else \
-            "data:image/jpeg;base64," + str(frame)
+        frame = str(frame).strip()
+        if frame.startswith("data:"):
+            url = frame
+        else:
+            url = "data:image/jpeg;base64," + _shrink_frame(frame)
         content.append({"type": "image_url", "image_url": {"url": url}})
-    return {"model": model, "max_tokens": 512, "messages": [
-        {"role": "system", "content": _system_prompt()},
-        {"role": "user", "content": content}]}
+    content.append({"type": "text", "text": prompt})
+    messages = []
+    if system:
+        messages.append({"role": "system", "content": _system_prompt()})
+    messages.append({"role": "user", "content": content})
+    return {"model": model, "max_tokens": max_tokens,
+            "messages": messages}
 
 def parse_chat_response(data):
     """OpenAI chat response dict -> message content text."""

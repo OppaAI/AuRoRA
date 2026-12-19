@@ -29,15 +29,22 @@ from base.reasoner_node import reasoner_from_env, socket_client
 
 def test_chat_payload_text_and_image():
     p = build_chat_payload(None, "hi")
-    assert p["model"] == "cosmos3-edge"
+    assert p["model"] == "cosmos3-edge" and p["max_tokens"] == 256
+    assert set(p) == {"model", "max_tokens", "messages"}
     assert p["messages"][1]["content"] == [{"type": "text", "text": "hi"}]
     p = build_chat_payload("QUJD", "look", model="m2")
-    img = p["messages"][1]["content"][1]
+    # image part first (Edge-LLM documented order), text second
+    img = p["messages"][1]["content"][0]
     assert img == {"type": "image_url", "image_url":
                    {"url": "data:image/jpeg;base64,QUJD"}}
+    assert p["messages"][1]["content"][1] == {"type": "text",
+                                              "text": "look"}
     p = build_chat_payload("data:image/png;base64,QUJD", "look")
-    assert p["messages"][1]["content"][1]["image_url"]["url"].startswith(
+    assert p["messages"][1]["content"][0]["image_url"]["url"].startswith(
         "data:image/png")
+    # no-system variant is the HTTP 400 fallback shape
+    p = build_chat_payload(None, "hi", system=False)
+    assert [m["role"] for m in p["messages"]] == ["user"]
 
 def test_parse_chat_response():
     data = {"choices": [{"message": {"content": "hello"}}]}
@@ -84,7 +91,7 @@ def test_socket_client_roundtrip_goal_and_image():
     assert out["action"] == "go" and out["place"] == "kitchen"
     assert b"POST /v1/chat/completions" in seen["head"]
     assert seen["body"]["model"] == "cosmos3-edge"
-    assert seen["body"]["messages"][1]["content"][1]["type"] == "image_url"
+    assert seen["body"]["messages"][1]["content"][0]["type"] == "image_url"
 
 def test_socket_chat_and_describe_modes():
     replies = iter(["a short man with glasses, blue shirt",
@@ -166,3 +173,52 @@ def test_chat_payload_no_soul_when_absent(tmp_path, monkeypatch):
         assert p["messages"][0]["content"].startswith("You are AuRoRA")
     finally:
         rc._SOUL_CACHE = None
+
+
+def test_socket_400_fallback_chain_and_error_body():
+    bodies = []
+    def handler(head, body):
+        bodies.append(body)
+        if len(bodies) < 3:
+            return 400, {"error": {"message": "bad image payload xyz"}}
+        return 200, {"choices": [{"message": {"content":
+            "cannot see the image yet"}}]}
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "embedl.sock")
+        # server accepts one connection; restart between attempts by
+        # using a 3-connection variant inline
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(path); srv.listen(3)
+        def run():
+            for _ in range(3):
+                conn, _ = srv.accept()
+                req = b""
+                while b"\r\n\r\n" not in req:
+                    req += conn.recv(65536)
+                head, _, body = req.partition(b"\r\n\r\n")
+                length = int([l for l in head.split(b"\r\n")
+                              if l.lower().startswith(b"content-length")]
+                             [0].split(b":")[1])
+                while len(body) < length:
+                    body += conn.recv(65536)
+                status, payload = handler(head, json.loads(body))
+                data = json.dumps(payload).encode()
+                conn.sendall(b"HTTP/1.1 %d OK\r\nContent-Type: "
+                             b"application/json\r\nContent-Length: "
+                             b"%d\r\n\r\n" % (status, len(data)) + data)
+                conn.close()
+            srv.close()
+        threading.Thread(target=run, daemon=True).start()
+        r = Reasoner(set(), socket_client(path))
+        out = r.suggest_goal("QUJD", {"task": "describe",
+                                      "prompt": "describe him"})
+    assert out["action"] == "describe"
+    assert "cannot see" in out["description"]
+    assert len(bodies) == 3
+    assert bodies[0]["messages"][0]["role"] == "system"
+    assert bodies[1]["messages"][0]["role"] == "user"
+    # final attempt is text-only and honest about the dropped image
+    assert bodies[2]["messages"][0]["content"] == [
+        {"type": "text", "text": bodies[2]["messages"][0]["content"][0]["text"]}]
+    assert "cannot see the image" in \
+        bodies[2]["messages"][0]["content"][0]["text"]

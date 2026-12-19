@@ -30,12 +30,11 @@
 import os
 import sys
 import time
-import spidev
 import logging
 import numpy as np
 
 class RaspberryPi:
-    def __init__(self,spi=spidev.SpiDev(0,0),spi_freq=40000000,rst = 27,dc = 25,bl = 12,bl_freq=1000,i2c=None,i2c_freq=100000):
+    def __init__(self,spi=None,spi_freq=40000000,rst = 27,dc = 25,bl = 12,bl_freq=1000,i2c=None,i2c_freq=100000):
         import Jetson.GPIO as GPIO      
         self.np=np
         self.RST_PIN= rst
@@ -51,7 +50,12 @@ class RaspberryPi:
         self.GPIO.setup(self.DC_PIN,    self.GPIO.OUT)
         self.GPIO.setup(self.BL_PIN,    self.GPIO.OUT)
         self.GPIO.output(self.BL_PIN,   self.GPIO.HIGH)        
-        #Initialize SPI
+        #Initialize SPI (opened here, never at import time: an
+        #import-time SpiDev(0,0) default held the device and made
+        #the no-spidev fallback in display_node unreachable)
+        if spi is None:
+            import spidev
+            spi = spidev.SpiDev(0, 0)
         self.SPI = spi
         if self.SPI!=None :
             self.SPI.max_speed_hz = spi_freq
@@ -93,8 +97,10 @@ class RaspberryPi:
         
         logging.debug("gpio cleanup...")
         self.GPIO.output(self.RST_PIN, 1)
-        self.GPIO.output(self.DC_PIN, 0)        
-        self._pwm.stop()
+        self.GPIO.output(self.DC_PIN, 0)
+        pwm = getattr(self, "_pwm", None)
+        if pwm is not None:
+            pwm.stop()
         time.sleep(0.001)
         self.GPIO.output(self.BL_PIN, 1)
         #self.GPIO.cleanup()

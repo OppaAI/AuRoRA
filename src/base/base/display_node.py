@@ -20,7 +20,8 @@ from std_msgs.msg import Bool, Float32, String
 
 from PIL import Image
 
-from .display_core import (FACE_Y_OFFSET, RobotStatus, render_face,
+from .display_core import (FACE_Y_OFFSET, RobotStatus,
+                           format_display_status, render_face,
                            render_splash, render_status)
 
 
@@ -60,6 +61,9 @@ class DisplayNode(Node):
         self._last_draw = 0.0
         self._last_tick = 0.0
         self._last_image = None
+        self._frames = 0
+        self._connect_attempts = 0
+        self._status_pub = self.create_publisher(String, "display/status", 10)
 
         self.create_subscription(Float32, "nearest_obstacle_m",
                                  self._on_obstacle, 10)
@@ -80,6 +84,7 @@ class DisplayNode(Node):
         self.create_subscription(String, "camera_frame", self._on_camera, 10)
 
         self.create_timer(1.0 / self.refresh_hz, self._tick)
+        self.create_timer(1.0, self._publish_status)
 
         if self.enabled:
             self._connect_lcd()
@@ -139,9 +144,18 @@ class DisplayNode(Node):
     def _on_camera(self, _msg):
         self._last_camera = time.monotonic()
 
+    def _publish_status(self) -> None:
+        msg = String()
+        msg.data = format_display_status(
+            ready=self._lcd is not None, frames=self._frames,
+            state=self.status.state()[0], error=self._lcd_error,
+            retry_in_s=self._retry_at - time.monotonic())
+        self._status_pub.publish(msg)
+
     # --- hardware ---
     def _connect_lcd(self) -> bool:
         """Bring the panel up; False when the hardware is not usable."""
+        self._connect_attempts += 1
         try:
             from .waveshare_lcd import WaveshareLCD15
             spi_bus = int(self.get_parameter("spi_bus").value)
@@ -172,7 +186,10 @@ class DisplayNode(Node):
         except Exception as exc:                      # never kill the robot
             self._lcd = None
             self._lcd_error = f"{type(exc).__name__}: {exc}"
-            self.get_logger().warn(f"LCD unavailable: {self._lcd_error}")
+            self.get_logger().warn(
+                f"LCD unavailable (attempt {self._connect_attempts}, "
+                f"retry every {self.retry_s:.0f}s, panel will stay "
+                f"black): {self._lcd_error}")
             return False
 
     def _mode(self) -> str:
@@ -183,8 +200,16 @@ class DisplayNode(Node):
             return
         try:
             self._lcd.ShowImage(image)
+            self._frames += 1
+            if self._frames == 1:
+                self.get_logger().info(
+                    "LCD first frame pushed (face should be visible; "
+                    "black panel now = backlight/wiring, check "
+                    "/display/status)")
         except Exception as exc:
-            self.get_logger().warn(f"LCD write failed: {exc}")
+            self.get_logger().warn(
+                f"LCD write failed after {self._frames} frames: "
+                f"{type(exc).__name__}: {exc}")
             try:
                 self._lcd.module_exit()
             except Exception:

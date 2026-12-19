@@ -1,7 +1,8 @@
 """Tests for the SPI status display: status model, layout, SPI shim."""
 import pytest
 
-from base.display_core import (C_ALERT, C_IDLE, RobotStatus, format_footer,
+from base.display_core import (C_ALERT, C_IDLE, RobotStatus,
+                               format_display_status, format_footer,
                                format_rows, mouth_open_height, render_face,
                                render_status)
 from base.face_expressions import (EXPRESSIONS, pick_expression,
@@ -198,3 +199,23 @@ def test_face_y_offset_shifts_face_down_without_clipping():
                                   y_offset=FACE_Y_OFFSET)
         _, bottom = _ink_centroid_y(image)
         assert bottom < 235, expr.name
+
+
+def test_display_status_never_silent_blank():
+    ready = format_display_status(True, 42, "IDLE")
+    assert ready == "ready frames=42 state=IDLE"
+    bad = format_display_status(False, 0, "IDLE",
+                                "PermissionError: /dev/spidev0.0", 29.6)
+    assert bad.startswith("not-ready frames=0")
+    assert "retry_in=30s" in bad
+    assert "PermissionError: /dev/spidev0.0" in bad
+
+
+def test_vendor_lcd_opens_spi_lazily_not_at_import():
+    # Importing the vendor layer must not open /dev/spidev0.0 (the
+    # old default-arg SpiDev(0,0) ran at class-definition time and
+    # defeated display_node's no-spidev fallback).
+    import inspect
+
+    from base.vendor_lcdconfig import RaspberryPi
+    assert inspect.signature(RaspberryPi.__init__).parameters["spi"].default is None

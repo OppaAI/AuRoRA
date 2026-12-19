@@ -424,4 +424,9 @@ on `audio_rms`; `display_node` smooths it (fast attack, slower
 release, decays when stale) and the mouth opens with loudness,
 closes in silence between words. If no level arrives while
 speaking, the mouth falls back to a rhythmic fake flap.
-Hardware-unverified on the real panel so far.
+Blank panel diagnosis: `display_node` publishes `/display/status`
+at 1 Hz — `ready frames=N state=...` means frames reached the
+panel (black then = backlight/wiring); `not-ready ... error=...`
+names the exact SPI/GPIO failure and retry countdown, also
+warned in the launch log on every attempt. First successful
+frame is logged as `LCD first frame pushed`.

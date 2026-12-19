@@ -121,6 +121,21 @@ def format_rows(status: RobotStatus) -> list[tuple[str, str]]:
     ]
 
 
+def format_display_status(ready: bool, frames: int, state: str,
+                          error: str = "", retry_in_s: float = 0.0) -> str:
+    """One-line LCD health for /display/status (never silent-blank).
+
+    ready + frames>0 means frames really reached ShowImage; a black
+    panel then is backlight/wiring.  not-ready names the exact
+    connect/write error and when the next retry happens.
+    """
+    if ready:
+        return f"ready frames={frames} state={state}"
+    return (f"not-ready frames={frames} state={state} "
+            f"retry_in={max(0.0, retry_in_s):.0f}s "
+            f"error={error or 'unknown'}")
+
+
 def format_footer(status: RobotStatus) -> str:
     minutes, seconds = divmod(int(max(0.0, status.uptime_s)), 60)
     hours, minutes = divmod(minutes, 60)

@@ -2,7 +2,8 @@
 import pytest
 
 from base.display_core import (C_ALERT, C_IDLE, RobotStatus, format_footer,
-                               format_rows, render_status)
+                               format_rows, mouth_open_height, render_face,
+                               render_status)
 
 
 def test_state_idle_by_default():
@@ -74,3 +75,58 @@ def test_spi_shim_reports_missing_device():
     from base.display_spi import SpiDev, SpiError
     with pytest.raises(SpiError):
         SpiDev(0, 99)
+
+
+def _face_status(label):
+    return {
+        "IDLE": RobotStatus(),
+        "EXCITED": RobotStatus(person="master"),
+        "CONFUSED": RobotStatus(heard="what?"),
+        "MOVING": RobotStatus(moving=True),
+        "SPEAKING": RobotStatus(speaking=True),
+        "THINKING": RobotStatus(thinking=True),
+        "SLEEPY": RobotStatus(uptime_s=999),
+        "ALERT": RobotStatus(obstacle_m=0.2),
+        "ERROR": RobotStatus(error="boom"),
+    }[label]
+
+
+def test_face_renders_every_state_non_blank():
+    pytest.importorskip("PIL")
+    for label in ("IDLE", "EXCITED", "CONFUSED", "MOVING", "SPEAKING",
+                  "THINKING", "SLEEPY", "ALERT", "ERROR"):
+        image = render_face(_face_status(label), width=280, height=240,
+                            now=1.0, mouth_open=0.2)
+        assert image.size == (280, 240)
+        assert len(set(image.getdata())) > 2, label  # not blank/flat
+
+
+def test_face_has_no_status_text_clutter():
+    pytest.importorskip("PIL")
+    # Clean face: corners stay black (old face drew AuRoRA/state/clock).
+    image = render_face(RobotStatus(), width=280, height=240, now=1.0)
+    for corner in ((4, 4), (275, 4), (4, 235), (275, 235)):
+        assert image.getpixel(corner) == (0, 0, 0)
+
+
+def test_mouth_height_monotonic_with_volume():
+    heights = [mouth_open_height(v) for v in (0.0, 0.05, 0.1, 0.2, 0.45)]
+    assert heights == sorted(heights)
+    assert heights[0] < heights[-1]
+    assert mouth_open_height(0.0) <= 3  # silence: nearly closed
+
+
+def test_speaking_mouth_opens_with_volume():
+    pytest.importorskip("PIL")
+    quiet = render_face(RobotStatus(speaking=True), width=280, height=240,
+                        now=1.0, mouth_open=0.0)
+    loud = render_face(RobotStatus(speaking=True), width=280, height=240,
+                       now=1.0, mouth_open=0.4)
+    assert quiet.tobytes() != loud.tobytes()
+
+
+def test_blink_frame_differs_from_open_eyes():
+    pytest.importorskip("PIL")
+    open_eyes = render_face(RobotStatus(), width=280, height=240, now=1.0)
+    blinking = render_face(RobotStatus(), width=280, height=240, now=0.05)
+    assert open_eyes.tobytes() != blinking.tobytes()

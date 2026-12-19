@@ -86,7 +86,7 @@ def piper_say(text):
             os.unlink(path)
 
 
-def _wav_rms_envelope(path, hop_s=0.1):
+def _wav_rms_envelope(path, hop_s=0.05):
     """RMS (0..1) of a 16-bit PCM wav, one value per hop window.
 
     Pure-stdlib (wave + struct); non-PCM wavs yield an empty list.
@@ -160,7 +160,7 @@ class Speaker:
                     self.on_speaking(False)
 
     def play_wav_with_rms(self, path):
-        """Play a wav while publishing its RMS envelope (~10 Hz).
+        """Play a wav while publishing its RMS envelope (~20 Hz).
 
         The envelope thread walks the pre-computed RMS timeline and
         sleeps one hop between values, so it stays roughly in sync
@@ -174,7 +174,7 @@ class Speaker:
                 if stop.is_set():
                     return
                 self.on_audio_rms(value)
-                stop.wait(0.1)
+                stop.wait(0.05)
 
         worker = threading.Thread(target=publish, daemon=True)
         worker.start()

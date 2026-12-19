@@ -283,3 +283,21 @@ server down: suggestions fall back to wait, never velocity.
 
   Alternative: a udev rule granting the group/device access.
   Until fixed the robot drives nothing (simulation mode).
+
+## Face display (LCD)
+
+Waveshare 1.5in SPI LCD shows a cute face by default
+(`display_mode: face` in `src/base/config/display.yaml`; `status`
+shows the text rows screen instead). Black panel, big white pill
+eyes, tiny mouth, blush — drawn with PIL primitives only, no
+assets, no status text on the face. Expressions follow robot
+state: idle, excited (person seen), confused, moving, speaking,
+thinking, sleepy, alert (obstacle close), error.
+
+Volume lips: while speaking, mouth height follows the voice
+volume. `speech_node` publishes the TTS audio RMS level (~20 Hz)
+on `audio_rms`; `display_node` smooths it (fast attack, slower
+release, decays when stale) and the mouth opens with loudness,
+closes in silence between words. If no level arrives while
+speaking, the mouth falls back to a rhythmic fake flap.
+Hardware-unverified on the real panel so far.

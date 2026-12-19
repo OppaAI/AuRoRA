@@ -35,7 +35,7 @@ class DisplayNode(Node):
         self.declare_parameter("dc_pin", 25)
         self.declare_parameter("rst_pin", 27)
         self.declare_parameter("bl_pin", 12)
-        self.declare_parameter("refresh_hz", 2.0)
+        self.declare_parameter("refresh_hz", 5.0)
         self.declare_parameter("retry_s", 30.0)
         self.declare_parameter("splash_s", 2.0)
         self.declare_parameter("rotate_deg", 90)
@@ -56,6 +56,7 @@ class DisplayNode(Node):
         self._started_at = time.monotonic()
         self._last_camera = 0.0
         self._last_draw = 0.0
+        self._last_tick = 0.0
         self._last_image = None
 
         self.create_subscription(Float32, "nearest_obstacle_m",
@@ -197,6 +198,7 @@ class DisplayNode(Node):
             self._retry_at = now + self.retry_s
             if self._connect_lcd():
                 self._last_draw = 0.0
+        self._last_tick = 0.0
 
         if not self.enabled or self._lcd is None:
             return
@@ -205,11 +207,23 @@ class DisplayNode(Node):
         self._last_draw = now
 
         self.status.uptime_s = now - self._started_at
-        # Audio-synced mouth: decay RMS when silent, smooth attack/release.
-        target = self._rms if now - self._rms_at < 0.4 else 0.0
+        # Volume lips: speech_node publishes audio RMS (~20 Hz) on
+        # `audio_rms`; smooth attack/release, decay when stale.
+        # Speaking with no recent level -> None = fake-flap fallback
+        # in render_face, so speech is visible either way.
+        dt = min(0.5, max(0.01, now - self._last_tick)) \
+            if self._last_tick else 0.1
+        self._last_tick = now
+        fresh = now - self._rms_at < 0.4
+        target = self._rms if fresh else 0.0
         rate = 20.0 if target > self._mouth else 8.0
-        self._mouth += (target - self._mouth) * min(1.0, rate * 0.1)
-        mouth_open = self._mouth if self.status.speaking else None
+        self._mouth += (target - self._mouth) * min(1.0, rate * dt)
+        if self.status.speaking and fresh:
+            mouth_open = self._mouth
+        elif self.status.speaking:
+            mouth_open = None
+        else:
+            mouth_open = None
         self.status.clock = time.strftime("%H:%M:%S")
         self.status.camera_seen = (now - self._last_camera) < 5.0
 

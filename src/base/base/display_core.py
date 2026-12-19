@@ -68,9 +68,7 @@ class RobotStatus:
             return "ERROR", C_ALERT
         if self.obstacle_close:
             return "ALERT", C_ALERT
-        # Emotions beyond the original six, inspired by PyCozmo's
-        # procedural-face expressions (MIT, zayfod/pycozmo): parameter
-        # per identity via signals the robot already reports.
+        # Extra emotions from signals the robot already reports.
         if self.person and self.person.strip().lower() != "none":
             return "EXCITED", C_IDLE
         if "?" in (self.heard or ""):
@@ -201,150 +199,176 @@ def render_splash(text: str = "AuRoRA starting…", width: int = WIDTH,
 
 
 
-# --- animated robot face (Cozmo-style procedural) ------------------------
-# Rounded white eyes with pupils and lids on a black panel, in the
-# style of PyCozmo's procedural face (MIT, zayfod/pycozmo): eye
-# position/scale/tilt/lids are the expression parameters, and the
-# face generator adds saccades + blinks. Emotion comes from
-# RobotStatus.state(); animation is a pure function of `now`
-# (seconds) so frames are deterministic and unit-testable.
-# A small mouth is included (Cozmo itself has none) so speech is
-# visible as rhythmic mouth movement while SPEAKING.
+# --- cute animated face -------------------------------------------------
+# Black panel, big white pill eyes close together, tiny mouth, pink
+# blush, faint helmet arc. Original drawing with PIL primitives only:
+# no assets, no fonts, no status text on the face. Emotion comes from
+# RobotStatus.state(); animation is a pure function of `now` (seconds)
+# so frames are deterministic and unit-testable. While SPEAKING the
+# mouth height follows the audio volume (`mouth_open`, 0..1 RMS from
+# speech_node's `audio_rms` topic); with no level (None) it falls back
+# to a rhythmic fake flap so speech is still visible.
 
 FACE_BG = (0, 0, 0)
-FACE_EYE = (235, 240, 245)
-FACE_LID = (120, 130, 140)
-FACE_MOUTH = (220, 228, 235)
+FACE_EYE = (245, 248, 250)
+FACE_MOUTH = (245, 248, 250)
+FACE_BLUSH = (255, 140, 170)
+FACE_HELMET = (70, 80, 95)
 FACE_BAD = (255, 100, 100)
+FACE_ACCENT = (120, 220, 255)
 
 
-def _cozmo_eye(draw_img, cx, cy, scale_x, scale_y, tilt, pupil_dx, pupil_dy,
-               pupil_r, colour):
-    """Draw one eye: rounded white rect + pupil, optionally tilted."""
-    from PIL import Image, ImageDraw
+def mouth_open_height(level: float) -> float:
+    """Mouth half-height in px for an audio RMS level (0..1).
 
-    w, h = int(38 * scale_x), int(54 * scale_y)
-    tile = Image.new("RGBA", (max(8, w + 16), max(8, h + 16)), (0, 0, 0, 0))
-    td = ImageDraw.Draw(tile)
-    x0, y0 = 8, 8
-    td.rounded_rectangle([x0, y0, x0 + w - 1, y0 + h - 1],
-                         radius=min(w, h) // 2, fill=colour)
-    pw, ph = int(w * 0.42), int(h * 0.42)
-    px = x0 + (w - pw) // 2 + pupil_dx
-    py = y0 + (h - ph) // 2 + pupil_dy
-    td.ellipse([px, py, px + pw - 1, py + ph - 1], fill=(10, 12, 16))
-    # tiny glint
-    gx, gy = px + pw // 4, py + ph // 4
-    td.ellipse([gx, gy, gx + 3, gy + 3], fill=(255, 255, 255))
-    if pupil_r is not None:  # shrink pupil (alert)
-        pass
-    if tilt:
-        tile = tile.rotate(tilt, resample=Image.NEAREST, expand=True)
-    draw_img.paste(tile, (int(cx - tile.width / 2), int(cy - tile.height / 2)),
-                   tile)
+    Speech RMS peaks around 0.3, so gain it up; monotonic in level,
+    silence (0) is a nearly closed mouth.
+    """
+    return 2.0 + 20.0 * min(1.0, max(0.0, level * 2.2))
+
+
+def _pill_eye(draw, cx, cy, w, h, colour=FACE_EYE):
+    draw.rounded_rectangle([cx - w // 2, cy - h // 2,
+                            cx + w // 2, cy + h // 2],
+                           radius=min(w, h) // 2, fill=colour)
+
+
+def _arc_eye(draw, cx, cy, w, happy=True, colour=FACE_EYE):
+    """^ ^ happy eye (happy) or downward sleepy arc."""
+    box = [cx - w // 2, cy - w // 3, cx + w // 2, cy + w // 3]
+    draw.arc(box, 180, 360, fill=colour, width=7) if happy else \
+        draw.arc(box, 20, 160, fill=colour, width=7)
+
+
+def _blush(draw, cx, cy, dx):
+    for sign in (-1, 1):
+        bx = cx + sign * dx
+        for i in range(3):
+            draw.line([bx - 12 + i * 9, cy + 5, bx - 4 + i * 9, cy - 5],
+                      fill=FACE_BLUSH, width=3)
 
 
 def render_face(status: RobotStatus, width: int = WIDTH,
                 height: int = HEIGHT, now: float = 0.0,
                 mouth_open: float | None = None):
-    """Render the Cozmo-style procedural face as a PIL RGB image."""
+    """Render the cute face as a PIL RGB image (clean, no text)."""
     from PIL import Image, ImageDraw
     import math
 
     img = Image.new("RGB", (width, height), FACE_BG)
     draw = ImageDraw.Draw(img)
-    label, colour = status.state()
-    cx, cy = width // 2, height // 2 - 14
-    gap = min(width // 6, 46)
-
-    # --- per-emotion eye parameters (PyCozmo-style) ---
-    blink = (now % 3.2) < 0.15  # PyCozmo blink: squashed lids
-    if label == "SLEEPY":
-        sx, sy = 1.0, 0.22     # heavy lids
-        pdx, pdy = 0, 8
-        tilt, tint = 0, FACE_LID
-    elif label == "ALERT":
-        sx, sy = 1.25, 1.25    # wide eyes, tiny pupils
-        pdx, pdy = 0, 0
-        tilt, tint = 0, FACE_BAD
-    elif label == "ERROR":
-        sx, sy = 1.0, 0.35     # squint
-        pdx, pdy = 0, 8
-        tilt, tint = 0, FACE_BAD
-    elif label == "CONFUSED":
-        sx, sy = 1.0, 1.0
-        pdx, pdy = -10, -10    # opposite saccades
-        tilt, tint = -8, FACE_EYE
-    elif label == "EXCITED":
-        sx, sy = 1.2, 1.2
-        pdx, pdy = 0, -8
-        tilt, tint = 0, FACE_EYE
-        cy += int(3 * math.sin(now * 8.0))  # happy bounce
-    elif label == "THINKING":
-        sx, sy = 1.0, 1.0
-        pdx, pdy = 0, -9
-        tilt, tint = 0, FACE_EYE
-    elif label == "MOVING":
-        sx, sy = 1.0, 0.85     # content squash
-        pdx, pdy = 0, -6
-        tilt, tint = 0, FACE_EYE
+    label, _colour = status.state()
+    cx, cy = width // 2, height // 2 - height // 12
+    if label == "EXCITED":
+        cy += int(3 * math.sin(now * 8.0))       # happy bounce
     elif label == "SPEAKING":
-        sx, sy = 1.0, 1.0
-        pdx = int(8 * math.sin(now * 6.0))   # fast saccades
-        pdy = int(5 * math.sin(now * 9.0))
-        tilt, tint = 0, FACE_EYE
         cy += int(2 * math.sin(now * 7.0))
-    else:  # IDLE / mission states: slow drift saccades
-        sx, sy = 1.0, 1.0
-        pdx = int(4 * math.sin(now * 0.7))
-        pdy = int(3 * math.sin(now * 0.5))
-        tilt, tint = 0, FACE_EYE
+    gap = max(34, width // 6)                    # eyes close together
+    eye_w, eye_h = max(26, width // 8), max(44, height // 4)
+    blink = (now % 3.4) < 0.14
+    my = cy + height // 4                        # mouth centre y
 
-    if blink and label not in ("SLEEPY", "ERROR"):
-        sy = 0.08               # blink: almost-closed lids
-        tint = FACE_LID
+    # faint helmet arc over the top
+    draw.arc([cx - width // 3, cy - height // 2, cx + width // 3,
+              cy + height // 6], 180, 360, fill=FACE_HELMET, width=4)
 
-    # alert: pupils shrink to dots
-    pr = 1 if label == "ALERT" else None
-    if label == "CONFUSED":
-        _cozmo_eye(img, cx - gap, cy, sx, sy, -tilt, -pdx, pdy, pr, tint)
-        _cozmo_eye(img, cx + gap, cy, sx, sy, tilt, pdx, -pdy, pr, tint)
+    if label not in ("ALERT", "ERROR"):
+        _blush(draw, cx, my - 6, gap + eye_w)
+
+    # --- eyes, per emotion ---
+    if label == "EXCITED":
+        _arc_eye(draw, cx - gap, cy, eye_w + 14, happy=True)
+        _arc_eye(draw, cx + gap, cy, eye_w + 14, happy=True)
+        for sx, sy in ((-1, -1), (1, -1)):       # sparkles
+            px, py = cx + sx * (gap + eye_w), cy - eye_h // 2
+            draw.line([px - 6, py, px + 6, py], fill=FACE_ACCENT, width=3)
+            draw.line([px, py - 6, px, py + 6], fill=FACE_ACCENT, width=3)
+    elif label == "SLEEPY":
+        _arc_eye(draw, cx - gap, cy, eye_w + 10, happy=False)
+        _arc_eye(draw, cx + gap, cy, eye_w + 10, happy=False)
+        mx, myy = cx + gap + eye_w, cy - eye_h // 2   # crescent moon
+        draw.ellipse([mx - 10, myy - 10, mx + 10, myy + 10],
+                     fill=(255, 230, 150))
+        draw.ellipse([mx - 3, myy - 13, mx + 13, myy + 7], fill=FACE_BG)
+    elif label == "ERROR":
+        for sign in (-1, 1):                     # red X X
+            ex = cx + sign * gap
+            r = eye_w // 2
+            draw.line([ex - r, cy - r, ex + r, cy + r],
+                      fill=FACE_BAD, width=8)
+            draw.line([ex - r, cy + r, ex + r, cy - r],
+                      fill=FACE_BAD, width=8)
+    elif label == "CONFUSED":
+        _pill_eye(draw, cx - gap, cy - 6, eye_w, eye_h)
+        _pill_eye(draw, cx + gap, cy + 8, eye_w, eye_h * 2 // 3)
+        qx, qy = cx + gap + eye_w, cy - eye_h // 2
+        draw.arc([qx - 8, qy - 10, qx + 8, qy + 6], 270, 90,
+                 fill=FACE_ACCENT, width=4)
+        draw.ellipse([qx - 2, qy + 10, qx + 2, qy + 14],
+                     fill=FACE_ACCENT)
+    elif label == "ALERT":
+        for sign in (-1, 1):                     # wide eyes + brows + !
+            ex = cx + sign * gap
+            _pill_eye(draw, ex, cy, eye_w + 8, eye_h + 14)
+            draw.line([ex - eye_w // 2, cy - eye_h // 2 - 16,
+                       ex + eye_w // 2, cy - eye_h // 2 - 22],
+                      fill=FACE_BAD, width=5)
+            ix = cx + sign * (gap + eye_w + 6)
+            draw.line([ix, cy - 18, ix, cy + 4], fill=FACE_BAD, width=5)
+            draw.ellipse([ix - 3, cy + 10, ix + 3, cy + 16],
+                         fill=FACE_BAD)
     else:
-        _cozmo_eye(img, cx - gap, cy, sx, sy, tilt, pdx, pdy, pr, tint)
-        _cozmo_eye(img, cx + gap, cy, sx, sy, -tilt, pdx, pdy, pr, tint)
+        # IDLE / MOVING / SPEAKING / THINKING / mission: pill eyes,
+        # gaze drift (thinking looks up-right), blink squashes height.
+        if label == "THINKING":
+            gx, gy = 10, -12
+        elif label == "SPEAKING":
+            gx = int(6 * math.sin(now * 6.0))
+            gy = int(4 * math.sin(now * 9.0))
+        elif label == "MOVING":
+            gx, gy = 0, -6
+        else:
+            gx = int(6 * math.sin(now * 0.7))
+            gy = int(4 * math.sin(now * 0.5))
+        h = 6 if blink else eye_h
+        _pill_eye(draw, cx - gap + gx, cy + gy, eye_w, h)
+        _pill_eye(draw, cx + gap + gx, cy + gy, eye_w, h)
+        if label == "THINKING":                  # thought bubbles
+            for i, r in enumerate((4, 7, 10)):
+                bx = cx + gap + eye_w // 2 + i * 16
+                by = cy - eye_h // 2 - i * 14
+                draw.ellipse([bx - r, by - r, bx + r, by + r],
+                             outline=FACE_ACCENT, width=3)
 
     # --- mouth ---
-    my = cy + height // 4
-    if label in ("ERROR",):
-        draw.arc([cx - 14, my, cx + 14, my + 14], 200, 340, fill=FACE_BAD, width=3)
-    elif label == "ALERT":
-        draw.ellipse([cx - 6, my - 8, cx + 6, my + 8], outline=FACE_BAD, width=3)
-    elif label == "SPEAKING":
-        if mouth_open is None:  # no audio sync: rhythmic talk
-            open_h = 3 + 8 * abs(math.sin(now * 7.0))
-        else:  # audio RMS from the TTS playback (0..1), gained up:
-            # speech RMS peaks ~0.3, so amplify for a visible mouth
-            open_h = 2 + 20 * min(1.0, max(0.0, mouth_open * 2.2))
-        draw.ellipse([cx - 13, my - open_h, cx + 13, my + open_h],
-                     outline=FACE_MOUTH, width=3)
-    elif label == "SLEEPY":
-        draw.line([cx - 7, my, cx + 7, my], fill=FG_DIM, width=3)
-    elif label == "CONFUSED":
-        pts = [(cx - 14 + i, my + (2 if (i // 4) % 2 else -2)) for i in range(0, 29, 4)]
-        draw.line(pts, fill=FACE_MOUTH, width=3)
-    elif label == "THINKING":
-        draw.ellipse([cx - 5, my - 3, cx + 5, my + 3], fill=FACE_MOUTH)
-    else:  # IDLE / MOVING / EXCITED: smile
-        draw.arc([cx - 15, my - 10, cx + 15, my + 12], 20, 160, fill=FACE_MOUTH, width=3)
-
-    draw.text((8, 6), "AuRoRA", font=_font(12, bold=True), fill=FG_DIM)
-    badge_w = draw.textlength(label, font=_font(12, bold=True))
-    draw.text((width - 8 - badge_w, 6), label,
-              font=_font(12, bold=True), fill=colour)
-    draw.text((8, height - 18), format_footer(status),
-              font=_font(10), fill=FG_DIM)
-    if status.error:
-        draw.text((width - 8 - draw.textlength(_clip(status.error, 20),
-                    font=_font(10)), height - 18),
-                  _clip(status.error, 20), font=_font(10), fill=C_ALERT)
+    if label == "SPEAKING" or (status.speaking
+                               and label not in ("ERROR", "ALERT")):
+        if mouth_open is None:                   # no level: fake flap
+            open_h = 3 + 9 * abs(math.sin(now * 7.0))
+        else:                                    # volume lips
+            open_h = mouth_open_height(mouth_open)
+        draw.ellipse([cx - 14, my - open_h, cx + 14, my + open_h],
+                     fill=FACE_MOUTH)
+    elif label == "EXCITED":                     # open D smile
+        draw.pieslice([cx - 16, my - 14, cx + 16, my + 16], 0, 180,
+                      fill=FACE_MOUTH)
+    elif label == "ERROR":                       # zigzag
+        pts = [(cx - 16 + i * 8, my + (5 if i % 2 else -5))
+               for i in range(5)]
+        draw.line(pts, fill=FACE_BAD, width=4)
+    elif label == "ALERT":                       # small o
+        draw.ellipse([cx - 7, my - 9, cx + 7, my + 9],
+                     outline=FACE_BAD, width=4)
+    elif label == "SLEEPY":                      # yawn
+        draw.ellipse([cx - 9, my - 12, cx + 9, my + 12],
+                     outline=FACE_MOUTH, width=4)
+    elif label == "CONFUSED":                    # wavy
+        pts = [(cx - 16 + i, my + (3 if (i // 5) % 2 else -3))
+               for i in range(0, 33, 5)]
+        draw.line(pts, fill=FACE_MOUTH, width=4)
+    elif label == "THINKING":                    # tiny o, offset
+        draw.ellipse([cx + 4, my - 5, cx + 14, my + 5], fill=FACE_MOUTH)
+    else:                                        # tiny smile
+        draw.arc([cx - 13, my - 9, cx + 13, my + 11], 20, 160,
+                 fill=FACE_MOUTH, width=4)
     return img

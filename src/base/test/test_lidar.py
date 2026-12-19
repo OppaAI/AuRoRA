@@ -112,7 +112,13 @@ def test_pick_port():
     by_id = ["/dev/serial/by-id/usb-FTDI_FT232-if00-port0",
              "/dev/serial/by-id/usb-Silicon_Labs_CP2102-if00-port0"]
     assert pick_port(by_id, "auto") == by_id[1]
-    assert pick_port([], "auto") == "/dev/ttyUSB0"
+    ch343 = ["/dev/serial/by-id/usb-FTDI_FT232-if00-port0",
+             "/dev/serial/by-id/usb-1a86_USB_Single_Serial-if00",
+             "/dev/ttyACM0"]
+    assert pick_port(ch343, "auto") == ch343[1]
+    assert pick_port(["/dev/ttyUSB0", "/dev/ttyACM0"],
+                     "auto") == "/dev/ttyACM0"
+    assert pick_port([], "auto") == "/dev/ttyACM0"
     assert pick_port(by_id, "/dev/ttyUSB3") == "/dev/ttyUSB3"
 
 
@@ -125,6 +131,7 @@ def test_lidar_yaml_and_launch_wiring():
     here = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(here, "..", "config", "lidar.yaml")) as f:
         params = yaml.safe_load(f)["lidar_node"]["ros__parameters"]
+    assert params["port"] == "auto"
     assert params["baud"] == 230400
     assert params["scan_topic"] == "/scan"
     assert params["frame_id"] == "lidar_link"

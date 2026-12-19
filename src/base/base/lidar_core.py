@@ -191,19 +191,30 @@ class ScanAssembler:
         return out
 
 
-def pick_port(candidates, configured="/dev/ttyUSB0"):
-    """Configured port, or auto-pick a CP210x-style by-id path.
+def pick_port(candidates, configured="auto"):
+    """Configured port, or auto-pick the lidar USB adapter.
 
-    candidates: iterable of /dev/serial/by-id/* paths (may be
-    empty).  configured="auto" prefers a CP210/Silicon Labs
-    adapter (the D500 kit USB board), then any by-id path, then
-    /dev/ttyUSB0.  A non-auto configured value always wins.
+    candidates: iterable of /dev/serial/by-id/* and/or
+    /dev/ttyACM*/ttyUSB* paths (may be empty).
+    configured="auto" prefers a known D500 kit adapter by-id
+    entry (CP210x/Silicon Labs, or QinHeng 1a86 CH343-class
+    "USB Single Serial" on ttyACM), then any by-id path, then
+    /dev/ttyACM0, then /dev/ttyUSB0.  A non-auto configured
+    value always wins.
     """
     if configured and configured != "auto":
         return configured
     cands = sorted(candidates or [])
+    markers = ("cp210", "silicon_labs", "1a86", "ch343", "ch340",
+               "usb_single_serial", "qinheng")
     for c in cands:
         low = c.lower()
-        if "cp210" in low or "silicon_labs" in low:
+        if "/by-id/" in low and any(m in low for m in markers):
             return c
-    return cands[0] if cands else "/dev/ttyUSB0"
+    for c in cands:
+        if "/by-id/" in c:
+            return c
+    for fallback in ("/dev/ttyACM0", "/dev/ttyUSB0"):
+        if fallback in cands:
+            return fallback
+    return "/dev/ttyACM0"

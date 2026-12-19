@@ -3,14 +3,26 @@ reasoner, find-master mission, ASR.
 
 speech:=false / pantilt:=false / reasoner:=false /
 find_master:=false / asr:=false / webui:=false /
-display:=false / camera:=false to opt out.
+display:=false / camera:=false / lidar:=false to opt out.
 Nav2/SLAM roadmap step 3-4.
+
+Notes:
+- lidar:=true starts the LDROBOT D500 driver (ldlidar bringup)
+  and auto-configures/activates its lifecycle node. Requires
+  ~/nav2_deps/install/setup.bash sourced before this launch
+  (nav2_util / bond / diagnostic_updater stubs) — see
+  src/ldrobot-lidar-ros2 for the driver sources.
+- OAK-D (DepthAI) is NOT included: its firmware boot requires
+  a USB 3 link; the robot hub negotiates USB 2.0.
 """
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import (DeclareLaunchArgument, ExecuteProcess,
+                            IncludeLaunchDescription, TimerAction)
+from launch.launch_description_sources import (
+    PythonLaunchDescriptionSource)
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -30,6 +42,7 @@ def generate_launch_description():
         DeclareLaunchArgument("webui", default_value="true"),
         DeclareLaunchArgument("display", default_value="true"),
         DeclareLaunchArgument("camera", default_value="true"),
+        DeclareLaunchArgument("lidar", default_value="true"),
         Node(package="base", executable="safety_node",
              name="safety_node"),
         Node(package="base", executable="motor_bridge",
@@ -60,4 +73,26 @@ def generate_launch_description():
         Node(package="base", executable="camera_node",
              name="camera_node", parameters=[camera],
              condition=IfCondition(LaunchConfiguration("camera"))),
+        # D500 lidar: bringup launch + lifecycle configure/activate.
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(
+                    get_package_share_directory("ldlidar_node"),
+                    "launch", "ldlidar_bringup.launch.py")),
+            condition=IfCondition(LaunchConfiguration("lidar"))),
+        TimerAction(
+            period=12.0,
+            condition=IfCondition(LaunchConfiguration("lidar")),
+            actions=[
+                ExecuteProcess(
+                    cmd=["ros2", "lifecycle", "set", "/ldlidar_node",
+                         "configure"],
+                    output="log"),
+                TimerAction(
+                    period=4.0,
+                    actions=[ExecuteProcess(
+                        cmd=["ros2", "lifecycle", "set", "/ldlidar_node",
+                             "activate"],
+                        output="log")]),
+            ]),
     ])

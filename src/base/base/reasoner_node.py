@@ -6,8 +6,12 @@ Wiring, either:
   REASONER_MODEL default "cosmos3-edge"). Takes precedence.
 - REASONER_ENDPOINT=<url>: legacy TCP HTTP, POSTs JSON
   {"prompt": ..., "frame": ...}, expects raw text or {"text": ...}.
-Without either the node still runs and answers "wait" — it never
-guesses a goal, and never publishes velocity.
+- Neither set: default Embedl socket
+  ~/.embedl/run/nvidia--cosmos3-edge--orin-nano-super/embedl.sock
+  (base.launch.py autostarts Embedl unless embedl:=false).
+Connects per request, so a socket appearing after launch (autostart
+still loading the model) is picked up on the next request. Socket
+missing/down: answers "wait" — never guesses a goal, never velocity.
 ROS topics: in  reasoner_context (std_msgs/String, JSON context)
             out reasoner_suggestion (std_msgs/String, JSON suggestion)
 """
@@ -18,6 +22,7 @@ import os
 import socket
 import urllib.request
 
+from .embedl_autostart import default_socket_path
 from .reasoner_core import (build_chat_payload, build_prompt,
                             parse_chat_response, validate_chat,
                             validate_description, validate_suggestion)
@@ -85,9 +90,10 @@ def socket_client(socket_path, model="cosmos3-edge", timeout=30.0,
 
 
 class Reasoner:
-    def __init__(self, places, client=None):
+    def __init__(self, places, client=None, transport="none"):
         self.places = places
         self.client = client
+        self.transport = transport
 
     def suggest_goal(self, frame, context):
         task = context.get("task") if isinstance(context, dict) else None
@@ -125,14 +131,22 @@ def reasoner_from_env(places, env=None):
     env = os.environ if env is None else env
     sock = (env.get("REASONER_SOCKET") or "").strip()
     endpoint = (env.get("REASONER_ENDPOINT") or "").strip()
-    if sock:  # socket wins: Embedl serve has no TCP port
-        model = (env.get("REASONER_MODEL") or "").strip() or "cosmos3-edge"
+    model = (env.get("REASONER_MODEL") or "").strip() or "cosmos3-edge"
+    if sock:  # explicit socket wins: Embedl serve has no TCP port
         log.info("reasoner via Unix socket %s model %s", sock, model)
-        return Reasoner(places, socket_client(sock, model=model))
+        return Reasoner(places, socket_client(sock, model=model),
+                        transport=f"socket {sock}")
     if endpoint:
         log.info("reasoner via HTTP endpoint %s", endpoint)
-        return Reasoner(places, http_client(endpoint))
-    return Reasoner(places, None)
+        return Reasoner(places, http_client(endpoint),
+                        transport=f"endpoint {endpoint}")
+    # Default Embedl socket (launch autostarts it). Per-request
+    # connect: a late-appearing socket works without a restart.
+    sock = default_socket_path(env.get("HOME") or None)
+    log.info("reasoner via default Embedl socket %s model %s",
+             sock, model)
+    return Reasoner(places, socket_client(sock, model=model),
+                    transport=f"socket {sock} (default)")
 
 
 try:
@@ -147,17 +161,8 @@ if rclpy:
         def __init__(self, places=()):
             super().__init__("reasoner_node")
             self.reasoner = reasoner_from_env(set(places))
-            if self.reasoner.client is None:
-                self.get_logger().warn(
-                    "REASONER_SOCKET/REASONER_ENDPOINT unset; "
-                    "suggestions will be wait")
-            else:
-                transport = (
-                    "socket " + os.environ["REASONER_SOCKET"]
-                    if os.environ.get("REASONER_SOCKET", "").strip()
-                    else "endpoint " +
-                    os.environ.get("REASONER_ENDPOINT", ""))
-                self.get_logger().info(f"reasoner transport: {transport}")
+            self.get_logger().info(
+                f"reasoner transport: {self.reasoner.transport}")
             self.pub = self.create_publisher(String, "reasoner_suggestion", 10)
             self.create_subscription(String, "reasoner_context",
                                      self.on_context, 10)

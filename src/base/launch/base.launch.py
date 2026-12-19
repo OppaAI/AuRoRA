@@ -3,7 +3,8 @@ reasoner, find-master mission, ASR.
 
 speech:=false / pantilt:=false / reasoner:=false /
 find_master:=false / asr:=false / webui:=false /
-display:=false / camera:=false / oak:=false / lidar:=false to opt out.
+display:=false / camera:=false / oak:=false / lidar:=false /
+embedl:=false to opt out.
 Nav2/SLAM roadmap step 3-4.
 
 Notes:
@@ -15,6 +16,10 @@ Notes:
   Graceful if the OAK-D/depthai is absent: logs, retries, robot
   runs without it. Boot needs a USB 3 link (SUPER) + udev rules
   for 03e7:2485 and 03e7:f63b — see README OAK-D section.
+- embedl:=true (default) autostarts Embedl Cosmos3-Edge if
+  its socket is not live: detached `embedl serve ... -d`,
+  launch never waits on model load, missing binary only
+  warns. embedl:=false = manual start. See README Embedl.
 """
 import os
 
@@ -44,6 +49,10 @@ def generate_launch_description():
         DeclareLaunchArgument("camera", default_value="true"),
         DeclareLaunchArgument("oak", default_value="true"),
         DeclareLaunchArgument("lidar", default_value="true"),
+        DeclareLaunchArgument("embedl", default_value="true"),
+        Node(package="base", executable="embedl_autostart",
+             name="embedl_autostart",
+             condition=IfCondition(LaunchConfiguration("embedl"))),
         Node(package="base", executable="safety_node",
              name="safety_node"),
         Node(package="base", executable="motor_bridge",

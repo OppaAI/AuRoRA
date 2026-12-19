@@ -48,6 +48,24 @@ Package lives in `src/base/` (ament_python). Nodes:
 `sensors_node`, `speech_node`, `pantilt_node`, `bench` — all
 `ros2 run base <name>`.
 
+## Embedl reasoner (Cosmos3-Edge) autostart
+
+`ros2 launch base base.launch.py` autostarts Embedl by default
+(`embedl:=false` opts out): if the Embedl socket
+`~/.embedl/run/nvidia--cosmos3-edge--orin-nano-super/embedl.sock`
+is already live it does nothing; if missing and the `embedl`
+binary is found (PATH, then `~/.local/bin/embedl`) it starts
+`embedl serve nvidia/cosmos3-edge/orin-nano-super -d` detached —
+launch does not wait for the model to load, and the reasoner
+connects per request, so it picks the socket up when it appears.
+Binary missing: launch warns and continues, reasoner answers
+wait/describe-empty until Embedl is started manually with the
+command above. `REASONER_SOCKET=<path>` overrides the socket path;
+`REASONER_ENDPOINT=<url>` (legacy TCP) is used only when no socket
+is set. Neither set = default socket above. WebUI `/tests` #11
+(reasoner describe) needs the socket live; give autostart a
+minute after launch before running it.
+
 ## Teleop (PS3)
 
 ```bash

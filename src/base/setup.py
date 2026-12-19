@@ -44,6 +44,7 @@ setup(
             "camera_node = base.camera_node:main",
             "oak_node = base.oak_node:main",
             "lidar_node = base.lidar_node:main",
+            "embedl_autostart = base.embedl_autostart:main",
         ],
     },
 )

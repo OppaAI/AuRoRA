@@ -114,9 +114,26 @@ def test_socket_precedence_and_missing_socket_fallback():
     # missing socket file: wait, never crash, never velocity
     out = r.suggest_goal(None, {})
     assert out["action"] == "wait" and "error" in out["reason"]
-    r = reasoner_from_env({"kitchen"}, env={})
-    assert r.client is None
-    assert r.suggest_goal(None, {})["action"] == "wait"
+    # neither env set: default Embedl socket under HOME; missing
+    # socket waits, and a socket appearing later (autostart race)
+    # is picked up per-request without recreating the reasoner
+    with tempfile.TemporaryDirectory() as home:
+        r = reasoner_from_env({"kitchen"}, env={"HOME": home})
+        assert r.client is not None
+        assert r.suggest_goal(None, {})["action"] == "wait"
+        sock_dir = os.path.join(
+            home, ".embedl", "run",
+            "nvidia--cosmos3-edge--orin-nano-super")
+        os.makedirs(sock_dir)
+        def handler(head, body):
+            return 200, {"choices": [{"message": {"content":
+                "a kitchen counter"}}]}
+        _unix_http_server(os.path.join(sock_dir, "embedl.sock"),
+                          handler)
+        out = r.suggest_goal(None, {"task": "describe",
+                                    "prompt": "describe"})
+        assert out["action"] == "describe"
+        assert "kitchen" in out["description"]
 
 
 def test_chat_payload_includes_env_soul(tmp_path, monkeypatch):

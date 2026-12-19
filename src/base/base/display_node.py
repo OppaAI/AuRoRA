@@ -20,7 +20,8 @@ from std_msgs.msg import Bool, Float32, String
 
 from PIL import Image
 
-from .display_core import RobotStatus, render_face, render_splash, render_status
+from .display_core import (FACE_Y_OFFSET, RobotStatus, render_face,
+                           render_splash, render_status)
 
 
 class DisplayNode(Node):
@@ -40,6 +41,7 @@ class DisplayNode(Node):
         self.declare_parameter("splash_s", 2.0)
         self.declare_parameter("rotate_deg", 90)
         self.declare_parameter("display_mode", "face")
+        self.declare_parameter("face_y_offset", FACE_Y_OFFSET)
 
         self.enabled = bool(self.get_parameter("enabled").value)
         self.refresh_hz = max(0.5, float(self.get_parameter("refresh_hz").value))
@@ -236,8 +238,10 @@ class DisplayNode(Node):
             if now - self._started_at < self.splash_s:
                 image = render_splash(width=280, height=240)
             elif face:
-                image = render_face(self.status, width=280, height=240,
-                                    now=self.status.uptime_s, mouth_open=mouth_open)
+                image = render_face(
+                    self.status, width=280, height=240,
+                    now=self.status.uptime_s, mouth_open=mouth_open,
+                    y_offset=int(self.get_parameter("face_y_offset").value))
             else:
                 image = render_status(self.status, width=280, height=240)
             image = image.transpose(
@@ -245,8 +249,10 @@ class DisplayNode(Node):
         elif now - self._started_at < self.splash_s:
             image = render_splash()
         elif face:
-            image = render_face(self.status, now=self.status.uptime_s,
-                                mouth_open=mouth_open)
+            image = render_face(
+                self.status, now=self.status.uptime_s,
+                mouth_open=mouth_open,
+                y_offset=int(self.get_parameter("face_y_offset").value))
         else:
             image = render_status(self.status)
         self._push(image)

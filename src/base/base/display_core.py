@@ -216,6 +216,11 @@ FACE_BLUSH = (255, 140, 170)
 FACE_HELMET = (70, 80, 95)
 FACE_BAD = (255, 100, 100)
 FACE_ACCENT = (120, 220, 255)
+# Face sat too high on the real panel: shift the whole composition
+# (eyes, mouth, blush, props, helmet arc) down by this many px in the
+# 240px-tall landscape frame.  Tunable live via display.yaml
+# `face_y_offset`; this is the code default.
+FACE_Y_OFFSET = 18
 
 
 def mouth_open_height(level: float) -> float:
@@ -250,7 +255,8 @@ def _blush(draw, cx, cy, dx):
 
 def _render_core_face(status: RobotStatus, width: int = WIDTH,
                 height: int = HEIGHT, now: float = 0.0,
-                mouth_open: float | None = None):
+                mouth_open: float | None = None,
+                y_offset: int = FACE_Y_OFFSET):
     """Render the cute face as a PIL RGB image (clean, no text)."""
     from PIL import Image, ImageDraw
     import math
@@ -258,7 +264,7 @@ def _render_core_face(status: RobotStatus, width: int = WIDTH,
     img = Image.new("RGB", (width, height), FACE_BG)
     draw = ImageDraw.Draw(img)
     label, _colour = status.state()
-    cx, cy = width // 2, height // 2 - height // 12
+    cx, cy = width // 2, height // 2 - height // 12 + y_offset
     if label == "EXCITED":
         cy += int(3 * math.sin(now * 8.0))       # happy bounce
     elif label == "SPEAKING":
@@ -376,7 +382,8 @@ def _render_core_face(status: RobotStatus, width: int = WIDTH,
 
 def render_face(status: RobotStatus, width: int = WIDTH,
                 height: int = HEIGHT, now: float = 0.0,
-                mouth_open: float | None = None):
+                mouth_open: float | None = None,
+                y_offset: int = FACE_Y_OFFSET):
     """Cute face: 9 core states, 92-expression rotating library.
 
     ALERT/ERROR interrupt with the core face; SPEAKING keeps volume
@@ -385,9 +392,10 @@ def render_face(status: RobotStatus, width: int = WIDTH,
     """
     label, _colour = status.state()
     if label in ("ALERT", "ERROR"):
-        return _render_core_face(status, width, height, now, mouth_open)
+        return _render_core_face(status, width, height, now,
+                                 mouth_open, y_offset)
     from .face_expressions import pick_expression, render_expression
     expr = pick_expression(label, now)
     return render_expression(
         expr, width, height, now, mouth_open=mouth_open,
-        speaking=bool(status.speaking))
+        speaking=bool(status.speaking), y_offset=y_offset)

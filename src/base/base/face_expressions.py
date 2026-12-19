@@ -607,14 +607,14 @@ def _prop(draw, kind, cx, cy, gap, eye_w, eye_h, accent, now):
 
 def render_expression(expr: Expression, width: int = 280, height: int = 240,
                       now: float = 0.0, mouth_open: float | None = None,
-                      speaking: bool = False):
+                      speaking: bool = False, y_offset: int = 0):
     """Render one named expression; speaking mouth overrides its mouth."""
     from PIL import Image, ImageDraw
 
     img = Image.new("RGB", (width, height), BG)
     draw = ImageDraw.Draw(img)
     accent = ACCENTS[expr.accent]
-    cx, cy = width // 2, height // 2 - height // 12
+    cx, cy = width // 2, height // 2 - height // 12 + y_offset
     if expr.bounce:
         cy += int(expr.bounce * math.sin(now * 7.0))
     gap = max(34, width // 6)

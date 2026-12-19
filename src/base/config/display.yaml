@@ -17,3 +17,7 @@ display_node:
     # Speaking mouth follows speech_node `audio_rms` volume (~20 Hz);
     # no level -> fake flap fallback
     display_mode: face
+    # Face vertical shift in px (240px-tall landscape frame);
+    # +18 moved it down after it sat too high on the panel.
+    # Raise to lower the face, lower/negative to raise it.
+    face_y_offset: 18

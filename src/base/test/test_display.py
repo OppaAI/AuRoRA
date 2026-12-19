@@ -165,3 +165,36 @@ def test_speaking_lips_override_expression_mouth():
     loud = render_expression(expr, 280, 240, now=1.0, mouth_open=0.4,
                              speaking=True)
     assert quiet.tobytes() != loud.tobytes()
+
+
+def _ink_centroid_y(image):
+    # Exclude the helmet arc: it is clipped at the panel top either
+    # way, so its visible ink does not translate with the face.
+    from base.display_core import FACE_HELMET
+    px = image.load()
+    ys = [y for y in range(image.height) for x in range(image.width)
+          if px[x, y] not in ((0, 0, 0), FACE_HELMET)]
+    return sum(ys) / len(ys), max(ys)
+
+
+def test_face_y_offset_shifts_face_down_without_clipping():
+    pytest.importorskip("PIL")
+    from base.display_core import FACE_Y_OFFSET
+    assert FACE_Y_OFFSET == 18  # sat too high on the real panel
+    for label in ("IDLE", "ALERT", "ERROR", "SPEAKING"):
+        before = render_face(_face_status(label), width=280, height=240,
+                             now=1.0, mouth_open=0.4, y_offset=0)
+        after = render_face(_face_status(label), width=280, height=240,
+                            now=1.0, mouth_open=0.4)
+        cy_before, _ = _ink_centroid_y(before)
+        cy_after, bottom = _ink_centroid_y(after)
+        assert cy_after - cy_before == pytest.approx(FACE_Y_OFFSET,
+                                                     abs=1.5), label
+        assert bottom < 235, label  # mouth/blush not clipped
+    # Every library expression also stays on-panel at the offset.
+    for expr in EXPRESSIONS:
+        image = render_expression(expr, width=280, height=240, now=1.3,
+                                  mouth_open=0.4, speaking=True,
+                                  y_offset=FACE_Y_OFFSET)
+        _, bottom = _ink_centroid_y(image)
+        assert bottom < 235, expr.name

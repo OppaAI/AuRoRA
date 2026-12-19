@@ -167,3 +167,192 @@ def parse_heard(data):
     except (ValueError, TypeError):
         pass
     return str(data or "").strip()
+
+
+# --- SenseVoice self-configuration (no manual env normally) -----
+# Aiko already has SenseVoice on the same Jetson: model in her HF
+# cache, sherpa-onnx in her venv. AuRoRA reuses both read-only —
+# nothing is downloaded or copied. Env vars always win.
+
+def _home(env):
+    return os.path.expanduser((env or {}).get("HOME") or "~")
+
+
+def sensevoice_search_roots(env=None):
+    """Ordered roots searched for model.int8.onnx + tokens.txt."""
+    env = os.environ if env is None else env
+    home = _home(env)
+    roots = [
+        os.path.join(home, "AuRoRA", "models"),
+        os.path.join(home, "models"),
+        # Aiko's HF cache (and any SenseVoice HF cache): reuse.
+        os.path.join(home, ".cache", "huggingface", "hub"),
+        os.path.join(home, ".cache", "huggingface"),
+        os.path.join(home, "Aiko-chan", ".cache", "huggingface", "hub"),
+        os.path.join(home, "Aiko-chan"),
+        os.path.join(home, "aiko-chan"),
+        os.path.join(home, "Aiko"),
+    ]
+    hf_home = (env.get("HF_HOME") or "").strip()
+    if hf_home:
+        roots.insert(2, os.path.join(os.path.expanduser(hf_home), "hub"))
+    return roots
+
+
+def _model_candidates(root):
+    """Bounded, deterministic candidate paths under one root."""
+    import glob
+    pats = [
+        os.path.join(root, "model.int8.onnx"),
+        os.path.join(root, "*", "model.int8.onnx"),
+        os.path.join(root, "*", "*", "model.int8.onnx"),
+        # HF cache layout: models--org--name/snapshots/<hash>/file
+        os.path.join(root, "models--*", "snapshots", "*",
+                     "model.int8.onnx"),
+        os.path.join(root, "*", "models--*", "snapshots", "*",
+                     "model.int8.onnx"),
+        os.path.join(root, "models", "*", "model.int8.onnx"),
+        os.path.join(root, "models", "*", "*", "model.int8.onnx"),
+    ]
+    seen, out = set(), []
+    for pat in pats:
+        for path in sorted(glob.glob(pat)):
+            if path not in seen:
+                seen.add(path)
+                out.append(path)
+        # model.onnx (non-int8) only as fallback, same layout
+        for path in sorted(glob.glob(pat.replace(
+                "model.int8.onnx", "model.onnx"))):
+            if path not in seen and "sense" in path.lower():
+                seen.add(path)
+                out.append(path)
+    # int8 first, then paths naming SenseVoice, so an unrelated
+    # model with tokens beside it never wins.
+    out.sort(key=lambda p: (0 if p.endswith("model.int8.onnx") else 1,
+                            0 if "sense" in p.lower() else 1, p))
+    return out
+
+
+def find_sensevoice_model(env=None):
+    """(model, tokens, searched_roots) or (None, None, roots).
+
+    SENSEVOICE_MODEL / SENSEVOICE_TOKENS env win when set (even if
+    the path is wrong — caller reports that exact path). Otherwise
+    first model.int8.onnx with tokens.txt beside it, in root order.
+    """
+    env = os.environ if env is None else env
+    roots = sensevoice_search_roots(env)
+    model = (env.get("SENSEVOICE_MODEL") or "").strip()
+    if model:
+        model = os.path.expanduser(model)
+        tokens = (env.get("SENSEVOICE_TOKENS") or "").strip()
+        tokens = os.path.expanduser(tokens) if tokens else os.path.join(
+            os.path.dirname(model), "tokens.txt")
+        return model, tokens, roots
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        for cand in _model_candidates(root):
+            tokens = os.path.join(os.path.dirname(cand), "tokens.txt")
+            if os.path.exists(tokens):
+                tok_env = (env.get("SENSEVOICE_TOKENS") or "").strip()
+                if tok_env:
+                    tokens = os.path.expanduser(tok_env)
+                return cand, tokens, roots
+    return None, None, roots
+
+
+def venv_site_packages(env=None, here=None):
+    """Ordered .venv site-packages dirs that may hold sherpa-onnx:
+    AuRoRA .venv first, then Aiko's venv (reuse, read-only).
+    Repo-relative ancestors of this file are checked too, so a
+    checkout not at ~/AuRoRA still finds its own .venv."""
+    import glob
+    env = os.environ if env is None else env
+    home = _home(env)
+    venvs = []
+    here = os.path.dirname(os.path.abspath(here or __file__))
+    for _ in range(6):
+        venvs.append(os.path.join(here, ".venv"))
+        parent = os.path.dirname(here)
+        if parent == here:
+            break
+        here = parent
+    for name in ("AuRoRA", "Aiko-chan", "aiko-chan", "Aiko"):
+        venvs += [os.path.join(home, name, v)
+                  for v in (".venv", "venv")]
+    seen, out = set(), []
+    for venv in venvs:
+        # Newest python dir first, deterministic.
+        for sp in sorted(glob.glob(os.path.join(
+                venv, "lib", "python*", "site-packages")), reverse=True):
+            if sp not in seen and os.path.isdir(sp):
+                seen.add(sp)
+                out.append(sp)
+    return out
+
+
+def import_sherpa(env=None, here=None):
+    """(module, source) or (None, exact_reason). Tries system
+    import, then AuRoRA .venv, then Aiko venv site-packages on
+    sys.path, retrying after each. Never installs anything."""
+    import importlib
+    import sys
+    try:
+        return importlib.import_module("sherpa_onnx"), "system python"
+    except ImportError:
+        pass
+    tried = []
+    for sp in venv_site_packages(env, here=here):
+        if not os.path.isdir(os.path.join(sp, "sherpa_onnx")) and \
+                not os.path.exists(os.path.join(sp, "sherpa_onnx.py")):
+            continue
+        tried.append(sp)
+        if sp not in sys.path:
+            sys.path.insert(0, sp)
+        importlib.invalidate_caches()
+        try:
+            mod = importlib.import_module("sherpa_onnx")
+            return mod, f"venv site-packages {sp}"
+        except ImportError as e:
+            # Native ext mismatch etc.: keep trying other venvs,
+            # but remember the exact error for the final message.
+            tried[-1] = f"{sp} (import failed: {e})"
+            if sp in sys.path:
+                sys.path.remove(sp)
+    if tried:
+        return None, ("sherpa_onnx found but import failed from: "
+                      + "; ".join(tried))
+    searched = venv_site_packages(env, here=here)
+    return None, ("sherpa_onnx not installed for system python and "
+                  "not in any .venv site-packages searched: "
+                  + (", ".join(searched) if searched else
+                     "no .venv found under ~/AuRoRA or ~/Aiko-chan")
+                  + " — pip install sherpa-onnx into ~/AuRoRA/.venv")
+
+
+def asr_missing_pieces(env=None, here=None):
+    """Exact missing pieces for test #4 / node idle log.
+    Returns (missing_list, info_dict). Empty missing = ready."""
+    env = os.environ if env is None else env
+    missing, info = [], {}
+    model, tokens, roots = find_sensevoice_model(env)
+    info["searched"] = roots
+    if model is None:
+        missing.append(
+            "SenseVoice model not found: no model.int8.onnx with "
+            "tokens.txt beside it under " + ", ".join(roots)
+            + " (Aiko HF cache included) — set SENSEVOICE_MODEL")
+    elif not os.path.exists(model):
+        missing.append(f"SENSEVOICE_MODEL not found: {model}")
+    elif not os.path.exists(tokens):
+        missing.append(f"tokens.txt not found: {tokens} "
+                       f"(model {model})")
+    else:
+        info["model"], info["tokens"] = model, tokens
+    mod, source = import_sherpa(env, here=here)
+    if mod is None:
+        missing.append(source)
+    else:
+        info["sherpa"] = source
+    return missing, info

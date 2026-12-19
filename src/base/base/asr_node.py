@@ -3,9 +3,14 @@
 Same stack as Aiko-chan sensory/listen.py: sherpa-onnx
 OfflineRecognizer.from_sense_voice, int8 model, language auto
 (ASR_LANGUAGE), 2 CPU threads (ASR_NUM_THREADS), cpu provider.
-Aiko resolves model+tokens from HF cache; here paths are explicit:
+Self-configuring: no env needed normally. Model auto-discovered
+(AuRoRA/models, ~/models, Aiko HF cache ~/.cache/huggingface,
+~/Aiko-chan — model.int8.onnx with tokens.txt beside it, reused
+read-only, nothing downloaded/copied); sherpa-onnx imported from
+system python, else AuRoRA .venv, else Aiko venv site-packages.
+Env overrides win when set:
 
-  SENSEVOICE_MODEL   path to model.int8.onnx (required for ASR)
+  SENSEVOICE_MODEL   path to model.int8.onnx (override)
   SENSEVOICE_TOKENS  path to tokens.txt (default: beside model)
   SILERO_VAD_MODEL   optional silero_vad.onnx; when set and
                      sherpa-onnx VAD loads, segments must also pass
@@ -32,7 +37,9 @@ import subprocess
 import threading
 
 from .asr_core import (SAMPLE_RATE, VadSegmenter, apply_gain,
-                       heard_json, map_command, mic_gain)
+                       asr_missing_pieces, find_sensevoice_model,
+                       heard_json, import_sherpa, map_command,
+                       mic_gain)
 from .find_master_core import describe_context
 
 log = logging.getLogger("aurora.asr")
@@ -40,21 +47,17 @@ FRAME_SAMPLES = int(SAMPLE_RATE * 0.03)
 
 
 def load_recognizer(env=None):
-    """SenseVoice recognizer or (None, reason). Never raises."""
+    """SenseVoice recognizer or (None, exact_reason). Never raises.
+    No env needed: model auto-discovered (Aiko HF cache reused),
+    sherpa-onnx from system/AuRoRA .venv/Aiko venv. Env wins."""
     env = os.environ if env is None else env
-    model = (env.get("SENSEVOICE_MODEL") or "").strip()
-    if not model:
-        return None, "SENSEVOICE_MODEL not set"
-    if not os.path.exists(model):
-        return None, f"SENSEVOICE_MODEL not found: {model}"
-    tokens = (env.get("SENSEVOICE_TOKENS") or "").strip() or os.path.join(
-        os.path.dirname(model), "tokens.txt")
-    if not os.path.exists(tokens):
-        return None, f"tokens.txt not found: {tokens}"
-    try:
-        import sherpa_onnx
-    except ImportError:
-        return None, "sherpa_onnx not installed (pip install sherpa-onnx)"
+    missing, info = asr_missing_pieces(env)
+    if missing:
+        return None, "; ".join(missing)
+    model, tokens = info["model"], info["tokens"]
+    sherpa_onnx, source = import_sherpa(env)
+    log.info("ASR model %s (tokens %s), sherpa_onnx from %s",
+             model, tokens, source)
     try:
         rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
             model=model, tokens=tokens,
@@ -84,7 +87,9 @@ def silero_confirms(samples, env=None):
     if not model or not os.path.exists(model):
         return True
     try:
-        import sherpa_onnx
+        sherpa_onnx, _ = import_sherpa(env)
+        if sherpa_onnx is None:
+            return True
         cfg = sherpa_onnx.VadModelConfig()
         cfg.silero_vad.model = model
         cfg.sample_rate = SAMPLE_RATE
@@ -177,8 +182,9 @@ if rclpy:
                 return
             silero = " + Silero" if os.environ.get(
                 "SILERO_VAD_MODEL") else ""
+            model, _tok, _roots = find_sensevoice_model()
             self.get_logger().info(
-                f"ASR ready (SenseVoice, energy VAD{silero}, "
+                f"ASR ready (SenseVoice {model}, energy VAD{silero}, "
                 f"mic {os.environ.get('MIC_DEVICE', 'default')} "
                 f"gain {mic_gain()})")
             threading.Thread(target=self._listen, daemon=True).start()

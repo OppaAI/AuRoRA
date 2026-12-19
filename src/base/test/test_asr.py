@@ -88,10 +88,11 @@ def test_heard_json_roundtrip():
 
 
 def test_missing_model_graceful():
-    rec, why = load_recognizer({})
-    assert rec is None and "SENSEVOICE_MODEL" in why
+    rec, why = load_recognizer({"HOME": "/nonexistent-home-xyz"})
+    assert rec is None and "SenseVoice model not found" in why
+    assert ".cache/huggingface" in why  # searched roots named
     rec, why = load_recognizer({"SENSEVOICE_MODEL": "/nope/model.onnx"})
-    assert rec is None and "not found" in why
+    assert rec is None and "not found: /nope/model.onnx" in why
 
 
 def test_silero_unset_passes():
@@ -118,3 +119,100 @@ def test_apply_gain_clips():
     assert gain_int16([100, -100], 8) == [800, -800]
     assert gain_int16([10000, -10000], 8) == [32767, -32768]
     assert gain_int16([123], 1.0) == [123]
+
+
+def _mk_model(path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "wb").write(b"onnx")
+    open(os.path.join(os.path.dirname(path), "tokens.txt"),
+         "w").write("tok")
+
+
+def test_discovery_aiko_hf_cache_reused(tmp_path=None):
+    import tempfile
+    from base.asr_core import find_sensevoice_model
+    with tempfile.TemporaryDirectory() as home:
+        hf = os.path.join(
+            home, ".cache", "huggingface", "hub",
+            "models--csukuangfj--sherpa-onnx-sense-voice-zh-en-ja-ko-yue",
+            "snapshots", "abc123", "model.int8.onnx")
+        _mk_model(hf)
+        model, tokens, roots = find_sensevoice_model({"HOME": home})
+        assert model == hf
+        assert tokens == os.path.join(os.path.dirname(hf), "tokens.txt")
+
+
+def test_discovery_order_aurora_before_hf_and_env_wins():
+    import tempfile
+    from base.asr_core import find_sensevoice_model
+    with tempfile.TemporaryDirectory() as home:
+        hf = os.path.join(home, ".cache", "huggingface", "hub",
+                          "models--x--sense-voice", "snapshots", "h",
+                          "model.int8.onnx")
+        _mk_model(hf)
+        local = os.path.join(home, "AuRoRA", "models", "sense-voice",
+                             "model.int8.onnx")
+        _mk_model(local)
+        model, _, _ = find_sensevoice_model({"HOME": home})
+        assert model == local          # AuRoRA/models first
+        env_model = os.path.join(home, "elsewhere", "model.int8.onnx")
+        _mk_model(env_model)
+        model, tokens, _ = find_sensevoice_model(
+            {"HOME": home, "SENSEVOICE_MODEL": env_model})
+        assert model == env_model      # env wins over discovery
+        assert tokens.endswith("tokens.txt")
+
+
+def test_discovery_requires_tokens_beside():
+    import tempfile
+    from base.asr_core import find_sensevoice_model
+    with tempfile.TemporaryDirectory() as home:
+        bare = os.path.join(home, "AuRoRA", "models", "x",
+                            "model.int8.onnx")
+        os.makedirs(os.path.dirname(bare))
+        open(bare, "wb").write(b"onnx")   # no tokens.txt
+        model, _, roots = find_sensevoice_model({"HOME": home})
+        assert model is None and roots
+
+
+def test_venv_sherpa_injection_aiko_fallback():
+    import sys
+    import tempfile
+    from base.asr_core import import_sherpa, venv_site_packages
+    if "sherpa_onnx" in sys.modules:
+        del sys.modules["sherpa_onnx"]
+    with tempfile.TemporaryDirectory() as home:
+        # AuRoRA .venv exists but has no sherpa; Aiko venv does.
+        for who in ("AuRoRA", "Aiko-chan"):
+            sp = os.path.join(home, who, ".venv", "lib", "python3.12",
+                              "site-packages")
+            os.makedirs(sp)
+        sp = os.path.join(home, "Aiko-chan", ".venv", "lib",
+                          "python3.12", "site-packages")
+        pkg = os.path.join(sp, "sherpa_onnx")
+        os.makedirs(pkg)
+        open(os.path.join(pkg, "__init__.py"), "w").write(
+            "MARKER = 'aiko-venv'\n")
+        sps = venv_site_packages({"HOME": home},
+                                 here="/nonexistent/x/asr_core.py")
+        assert sps[0].startswith(os.path.join(home, "AuRoRA"))
+        mod, source = import_sherpa({"HOME": home},
+                                    here="/nonexistent/x/asr_core.py")
+        assert mod is not None and mod.MARKER == "aiko-venv"
+        assert "Aiko-chan" in source
+        # clean up so other tests see no sherpa
+        del sys.modules["sherpa_onnx"]
+        if sp in sys.path:
+            sys.path.remove(sp)
+
+
+def test_missing_pieces_exact_messages():
+    from base.asr_core import asr_missing_pieces
+    missing, info = asr_missing_pieces(
+        {"HOME": "/nonexistent-home-xyz"},
+        here="/nonexistent/x/asr_core.py")
+    joined = "; ".join(missing)
+    assert "SenseVoice model not found" in joined
+    assert ".cache/huggingface" in joined
+    assert "sherpa_onnx not installed" in joined
+    assert "not setup" not in joined

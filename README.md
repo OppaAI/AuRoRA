@@ -263,13 +263,21 @@ opt out); missing model/runtime/mic logs a warning and idles,
 never crashes launch. Muted while `speaking` is true, so the
 robot does not hear its own TTS.
 
-Setup on the Jetson (model files are NOT in this repo):
+No setup / no env needed normally (model files are NOT in this
+repo, and nothing is downloaded or copied): the node
+auto-discovers `model.int8.onnx` with `tokens.txt` beside it —
+`~/AuRoRA/models`, `~/models`, Aiko's HF cache
+`~/.cache/huggingface/hub` (SenseVoice reused read-only), then
+`~/Aiko-chan` — and imports sherpa-onnx from system python, else
+`~/AuRoRA/.venv`, else Aiko's venv site-packages. Launch log
+prints the chosen model path + sherpa source; if a piece is
+missing it names the exact piece and every root searched.
+Test #4 (`/tests` or hwtest) prints the same diagnosis.
+
+Env overrides only when you want a specific model/mic:
 
 ```bash
-pip install sherpa-onnx
-# SenseVoice int8 model + tokens, e.g. from the sherpa-onnx
-# model zoo (sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17):
-export SENSEVOICE_MODEL=~/models/sense-voice/model.int8.onnx
+export SENSEVOICE_MODEL=~/models/sense-voice/model.int8.onnx  # override
 export SENSEVOICE_TOKENS=~/models/sense-voice/tokens.txt  # optional
 export SILERO_VAD_MODEL=~/models/silero_vad.onnx          # optional
 export MIC_DEVICE=plughw:1,0     # USB PnP mic (card 1); arecord -l lists

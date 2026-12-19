@@ -153,12 +153,46 @@ def step_mic(runner=None, sleep=None, path="/tmp/aurora-hwtest-mic.wav"):
 
 
 def step_asr():
+    # Exact diagnosis first, no generic "not setup": model
+    # (auto-discovered incl. Aiko HF cache), sherpa-onnx
+    # (system/AuRoRA .venv/Aiko venv), mic device.
+    from .asr_core import asr_missing_pieces, mic_gain
+    missing, info = asr_missing_pieces()
+    if not shutil.which("arecord"):
+        missing.append("mic: arecord not found (alsa-utils)")
+    else:
+        device = os.environ.get("MIC_DEVICE", "default")
+        try:
+            r = sh(["arecord", "-l"], timeout=10)
+            if "card " not in (r.stdout + r.stderr):
+                missing.append(
+                    f"mic: no capture card in arecord -l "
+                    f"(MIC_DEVICE={device}) — mic plugged in?")
+            else:
+                info["mic"] = device
+        except Exception as e:
+            missing.append(f"mic: arecord -l failed: {e}")
+    if missing:
+        raise SkipStep("ASR not ready — " + "; ".join(missing))
+    print(f"ASR model {info['model']}")
+    print(f"sherpa_onnx from {info['sherpa']}, "
+          f"mic {info.get('mic', 'default')} gain {mic_gain():g}")
     if "/heard_text" not in ros2_topics():
-        raise SkipStep("/heard_text missing — asr_node running with "
-                       "SENSEVOICE_MODEL set? (base.launch.py)")
+        raise SkipStep(
+            "/heard_text missing — asr_node not running? "
+            "base.launch.py up, same ROS domain? Model/sherpa/mic "
+            "above are OK, so check launch log ASR line")
     print('Say: "come here"  (listening 15 s; robot may start '
           'find-master — say "stop" after, or it times out searching)')
-    heard = ros2_echo_once("/heard_text", timeout=15)
+    try:
+        heard = ros2_echo_once("/heard_text", timeout=15)
+    except SkipStep:
+        raise SkipStep(
+            "nothing heard in 15 s — model/sherpa/mic present "
+            f"({info['model']}, mic {info.get('mic', 'default')} "
+            f"gain {mic_gain():g}); speak louder/closer, check "
+            "test 3 mic level, MIC_GAIN=8 for soft USB mic, "
+            "launch log for 'ASR ready' vs 'ASR idle'")
     print(f"Heard: {heard}")
     return f"heard: {heard[:120]}"
 

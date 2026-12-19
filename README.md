@@ -166,11 +166,13 @@ range, `angle_offset_deg` mounting yaw, retry/stale). Missing
 port, permission denied, or no packets never crashes the launch:
 the node logs, publishes not-ready, retries every `retry_s`.
 
-Port: the D500 kit USB adapter is usually `/dev/ttyUSB0`, but that
-number moves when other USB serial devices come and go. Check
-`ls -l /dev/ttyUSB* /dev/serial/by-id/` and either set `port:` to
-the stable by-id path or `port: auto` (picks the CP210x/Silicon
-Labs adapter). Serial permission needs the `dialout` group (see
+Port: `port: auto` (default) picks the D500 kit USB adapter
+by-id entry — CP210x/Silicon Labs, or QinHeng 1a86 CH343-class
+on `ttyACM` — falling back to `/dev/ttyACM0` then
+`/dev/ttyUSB0`. Device numbers move when other USB serial
+devices come and go; check
+`ls -l /dev/ttyACM* /dev/ttyUSB* /dev/serial/by-id/` and set
+`port:` to the stable by-id path to pin one. Serial permission needs the `dialout` group (see
 Troubleshooting). The lidar must be spinning — it streams on its
 own once powered, no start command. Verify live (launch running
 in another terminal):

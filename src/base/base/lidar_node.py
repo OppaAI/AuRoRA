@@ -37,7 +37,7 @@ if rclpy:
     class LidarNode(Node):
         def __init__(self):
             super().__init__("lidar_node")
-            self.declare_parameter("port", "/dev/ttyUSB0")
+            self.declare_parameter("port", "auto")
             self.declare_parameter("baud", DEFAULT_BAUD)
             self.declare_parameter("frame_id", "lidar_link")
             self.declare_parameter("scan_topic", "/scan")
@@ -99,12 +99,14 @@ if rclpy:
             except ImportError as exc:
                 return self._fail(f"pyserial not installed: {exc}")
             self.port = pick_port(
-                glob.glob("/dev/serial/by-id/*"), self.port_cfg)
+                glob.glob("/dev/serial/by-id/*")
+                + glob.glob("/dev/ttyACM*")
+                + glob.glob("/dev/ttyUSB*"), self.port_cfg)
             try:
                 self.ser = serial.Serial(self.port, self.baud,
                                          timeout=0)
             except Exception as exc:      # missing/permission/busy
-                hint = (" (dialout group? ls -l /dev/ttyUSB* "
+                hint = (" (dialout group? ls -l /dev/ttyACM* /dev/ttyUSB* "
                         "/dev/serial/by-id/)"
                         if "permission" in str(exc).lower() else "")
                 return self._fail(

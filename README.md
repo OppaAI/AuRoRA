@@ -292,7 +292,12 @@ shows the text rows screen instead). Black panel, big white pill
 eyes, tiny mouth, blush — drawn with PIL primitives only, no
 assets, no status text on the face. Expressions follow robot
 state: idle, excited (person seen), confused, moving, speaking,
-thinking, sleepy, alert (obstacle close), error.
+thinking, sleepy, alert (obstacle close), error. Behind those
+9 core states is an original parametric library of 92 named
+expressions/animations (`base/face_expressions.py`: idle, happy,
+love, sleepy, thinking, confused, alert, moving, speaking,
+seasonal, icons) rotating on a deterministic schedule — idle
+draws from the widest pool, alert/error interrupt immediately.
 
 Volume lips: while speaking, mouth height follows the voice
 volume. `speech_node` publishes the TTS audio RMS level (~20 Hz)

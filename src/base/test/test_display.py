@@ -4,6 +4,8 @@ import pytest
 from base.display_core import (C_ALERT, C_IDLE, RobotStatus, format_footer,
                                format_rows, mouth_open_height, render_face,
                                render_status)
+from base.face_expressions import (EXPRESSIONS, pick_expression,
+                                   render_expression)
 
 
 def test_state_idle_by_default():
@@ -130,3 +132,36 @@ def test_blink_frame_differs_from_open_eyes():
     open_eyes = render_face(RobotStatus(), width=280, height=240, now=1.0)
     blinking = render_face(RobotStatus(), width=280, height=240, now=0.05)
     assert open_eyes.tobytes() != blinking.tobytes()
+
+
+def test_expression_library_at_least_80_distinct():
+    pytest.importorskip("PIL")
+    assert len(EXPRESSIONS) >= 80
+    assert len({e.name for e in EXPRESSIONS}) == len(EXPRESSIONS)
+    hashes = set()
+    for expr in EXPRESSIONS:
+        image = render_expression(expr, width=280, height=240, now=1.3)
+        assert len(set(image.getdata())) > 2, expr.name
+        hashes.add(hash(image.tobytes()))
+    assert len(hashes) == len(EXPRESSIONS)  # no trivial duplicates
+
+
+def test_expression_scheduler_deterministic_and_core_priority():
+    first = [pick_expression("IDLE", t).name for t in range(0, 120, 6)]
+    again = [pick_expression("IDLE", t).name for t in range(0, 120, 6)]
+    assert first == again
+    assert len(set(first)) > 10  # idle really rotates
+    assert pick_expression("ALERT", 0) is None   # core interrupts
+    assert pick_expression("ERROR", 0) is None
+    assert pick_expression("SLEEPY", 0).category == "sleepy"
+    assert pick_expression("THINKING", 0).category == "thinking"
+
+
+def test_speaking_lips_override_expression_mouth():
+    pytest.importorskip("PIL")
+    expr = pick_expression("SPEAKING", 0)
+    quiet = render_expression(expr, 280, 240, now=1.0, mouth_open=0.0,
+                              speaking=True)
+    loud = render_expression(expr, 280, 240, now=1.0, mouth_open=0.4,
+                             speaking=True)
+    assert quiet.tobytes() != loud.tobytes()

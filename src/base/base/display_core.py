@@ -248,7 +248,7 @@ def _blush(draw, cx, cy, dx):
                       fill=FACE_BLUSH, width=3)
 
 
-def render_face(status: RobotStatus, width: int = WIDTH,
+def _render_core_face(status: RobotStatus, width: int = WIDTH,
                 height: int = HEIGHT, now: float = 0.0,
                 mouth_open: float | None = None):
     """Render the cute face as a PIL RGB image (clean, no text)."""
@@ -372,3 +372,22 @@ def render_face(status: RobotStatus, width: int = WIDTH,
         draw.arc([cx - 13, my - 9, cx + 13, my + 11], 20, 160,
                  fill=FACE_MOUTH, width=4)
     return img
+
+
+def render_face(status: RobotStatus, width: int = WIDTH,
+                height: int = HEIGHT, now: float = 0.0,
+                mouth_open: float | None = None):
+    """Cute face: 9 core states, 92-expression rotating library.
+
+    ALERT/ERROR interrupt with the core face; SPEAKING keeps volume
+    lips overriding the mouth; other states rotate their category
+    pool (IDLE widest) on a deterministic seeded schedule.
+    """
+    label, _colour = status.state()
+    if label in ("ALERT", "ERROR"):
+        return _render_core_face(status, width, height, now, mouth_open)
+    from .face_expressions import pick_expression, render_expression
+    expr = pick_expression(label, now)
+    return render_expression(
+        expr, width, height, now, mouth_open=mouth_open,
+        speaking=bool(status.speaking))

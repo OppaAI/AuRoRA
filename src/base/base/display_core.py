@@ -245,7 +245,8 @@ def _cozmo_eye(draw_img, cx, cy, scale_x, scale_y, tilt, pupil_dx, pupil_dy,
 
 
 def render_face(status: RobotStatus, width: int = WIDTH,
-                height: int = HEIGHT, now: float = 0.0):
+                height: int = HEIGHT, now: float = 0.0,
+                mouth_open: float | None = None):
     """Render the Cozmo-style procedural face as a PIL RGB image."""
     from PIL import Image, ImageDraw
     import math
@@ -319,7 +320,11 @@ def render_face(status: RobotStatus, width: int = WIDTH,
     elif label == "ALERT":
         draw.ellipse([cx - 6, my - 8, cx + 6, my + 8], outline=FACE_BAD, width=3)
     elif label == "SPEAKING":
-        open_h = 3 + 8 * abs(math.sin(now * 7.0))  # rhythmic talk
+        if mouth_open is None:  # no audio sync: rhythmic talk
+            open_h = 3 + 8 * abs(math.sin(now * 7.0))
+        else:  # audio RMS from the TTS playback (0..1), gained up:
+            # speech RMS peaks ~0.3, so amplify for a visible mouth
+            open_h = 2 + 20 * min(1.0, max(0.0, mouth_open * 2.2))
         draw.ellipse([cx - 13, my - open_h, cx + 13, my + open_h],
                      outline=FACE_MOUTH, width=3)
     elif label == "SLEEPY":

@@ -47,6 +47,9 @@ class DisplayNode(Node):
         self.splash_s = float(self.get_parameter("splash_s").value)
 
         self.status = RobotStatus()
+        self._rms = 0.0
+        self._rms_at = 0.0
+        self._mouth = 0.0
         self._lcd = None
         self._lcd_error = ""
         self._retry_at = 0.0
@@ -62,6 +65,7 @@ class DisplayNode(Node):
         self.create_subscription(String, "find_master_state",
                                  self._on_mission, 10)
         self.create_subscription(Bool, "speaking", self._on_speaking, 10)
+        self.create_subscription(Float32, "audio_rms", self._on_rms, 10)
         self.create_subscription(String, "heard", self._on_heard, 10)
         self.create_subscription(String, "reasoner_context",
                                  self._on_reasoner_context, 10)
@@ -92,6 +96,10 @@ class DisplayNode(Node):
 
     def _on_mission(self, msg):
         self.status.mission_state = msg.data.strip() or "unknown"
+
+    def _on_rms(self, msg):
+        self._rms = float(msg.data)
+        self._rms_at = time.monotonic()
 
     def _on_speaking(self, msg):
         self.status.speaking = bool(msg.data)
@@ -197,6 +205,11 @@ class DisplayNode(Node):
         self._last_draw = now
 
         self.status.uptime_s = now - self._started_at
+        # Audio-synced mouth: decay RMS when silent, smooth attack/release.
+        target = self._rms if now - self._rms_at < 0.4 else 0.0
+        rate = 20.0 if target > self._mouth else 8.0
+        self._mouth += (target - self._mouth) * min(1.0, rate * 0.1)
+        mouth_open = self._mouth if self.status.speaking else None
         self.status.clock = time.strftime("%H:%M:%S")
         self.status.camera_seen = (now - self._last_camera) < 5.0
 
@@ -210,7 +223,7 @@ class DisplayNode(Node):
                 image = render_splash(width=280, height=240)
             elif face:
                 image = render_face(self.status, width=280, height=240,
-                                    now=self.status.uptime_s)
+                                    now=self.status.uptime_s, mouth_open=mouth_open)
             else:
                 image = render_status(self.status, width=280, height=240)
             image = image.transpose(
@@ -218,7 +231,8 @@ class DisplayNode(Node):
         elif now - self._started_at < self.splash_s:
             image = render_splash()
         elif face:
-            image = render_face(self.status, now=self.status.uptime_s)
+            image = render_face(self.status, now=self.status.uptime_s,
+                                mouth_open=mouth_open)
         else:
             image = render_status(self.status)
         self._push(image)

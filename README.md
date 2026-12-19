@@ -34,13 +34,13 @@ return to dock.
 ```bash
 colcon build --symlink-install
 source install/setup.bash
-export ROS_DOMAIN_ID=34      # AuRoRA domain; topic checks need it too
+export ROS_DOMAIN_ID=<your-domain-id>      # AuRoRA domain; topic checks need it too
 ros2 launch base base.launch.py
 ros2 run base bench          # sim; --live drives tracks
 ```
 
 Every terminal that talks to the robot (launch, `ros2 topic ...`,
-hwtest, teleop) must use the same `ROS_DOMAIN_ID=34`; the default
+hwtest, teleop) must use the same `ROS_DOMAIN_ID`; the default
 domain 0 sees no AuRoRA topics.
 
 Package lives in `src/base/` (ament_python). Nodes:
@@ -176,7 +176,7 @@ own once powered, no start command. Verify live (launch running
 in another terminal):
 
 ```bash
-export ROS_DOMAIN_ID=34
+export ROS_DOMAIN_ID=<your-domain-id>
 ros2 topic hz /scan
 ros2 topic echo /lidar/status
 ros2 topic echo /nearest_obstacle_m
@@ -220,7 +220,7 @@ state; speed trains to SUPER only after firmware boot. Boot test:
 — want `X_LINK_BOOTED ... UsbSpeed.SUPER`, exit 0. Verify live:
 
 ```bash
-export ROS_DOMAIN_ID=34
+export ROS_DOMAIN_ID=<your-domain-id>
 ros2 topic hz /oak/color/image_raw
 ros2 topic hz /oak/depth/image_raw
 ros2 topic echo /oak/status

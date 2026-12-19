@@ -190,83 +190,128 @@ def render_splash(text: str = "AuRoRA starting…", width: int = WIDTH,
     return img
 
 
-# --- animated robot face -------------------------------------------------
-# Line-art face driven by RobotStatus.state(); animation is a pure
-# function of `now` (seconds, e.g. status.uptime_s) so frames are
-# deterministic and unit-testable off-robot.
+
+# --- animated robot face (pixel-art style) -------------------------------
+# Cyan pixel-art face on a black panel, in the style of a toy-robot
+# face screen: heart-shaped pixel eyes, a pixel smile, pink blush.
+# Emotion comes from RobotStatus.state(); animation is a pure
+# function of `now` (seconds) so frames are deterministic and
+# unit-testable off-robot.
+
+FACE_BG = (0, 0, 0)
+FACE_EYE = (60, 230, 230)      # cyan
+FACE_MOUTH = (120, 230, 230)
+FACE_BLUSH = (255, 110, 160)   # pink cheeks
+FACE_BAD = (255, 90, 90)       # error/alert tint
+
+_HEART = (
+    ".##.##",
+    "######",
+    "######",
+    ".####.",
+    "..##..",
+    "..##..",
+)
+
+_XEYE = (
+    "##..##",
+    ".####.",
+    "..##..",
+    ".####.",
+    "##..##",
+)
+
+_SMILE = (
+    "##....##",
+    "#......#",
+    ".#....#.",
+    "..####..",
+)
+
+_FROWN = (
+    "..####..",
+    ".#....#.",
+    "#......#",
+    "##....##",
+)
+
+
+def _px(draw, cx, cy, pattern, unit, colour):
+    """Draw a pixel pattern centred on (cx, cy); '#' = filled."""
+    rows = len(pattern)
+    cols = max(len(row) for row in pattern)
+    x0 = cx - (cols * unit) // 2
+    y0 = cy - (rows * unit) // 2
+    for r, row in enumerate(pattern):
+        for c, ch in enumerate(row):
+            if ch == "#":
+                draw.rectangle(
+                    [x0 + c * unit, y0 + r * unit,
+                     x0 + (c + 1) * unit - 1, y0 + (r + 1) * unit - 1],
+                    fill=colour)
+
+
+def _px_line(draw, cx, cy, n, unit, colour):
+    """Horizontal row of n pixels (blink / blush dashes)."""
+    x0 = cx - (n * unit) // 2
+    draw.rectangle([x0, cy, x0 + n * unit - 1, cy + unit - 1], fill=colour)
+
 
 def _face_eyes(draw, cx, cy, gap, label, now, colour):
-    """Eyes per emotion; draws in place."""
     lx, rx = cx - gap, cx + gap
     blink = (now % 3.2) < 0.15 and label in ("IDLE", "SPEAKING", "MOVING")
     if label == "ERROR":
-        # >_< squint
-        draw.line([lx - 14, cy - 8, lx, cy + 2, lx + 14, cy - 8], fill=colour, width=4)
-        draw.line([rx - 14, cy - 8, rx, cy + 2, rx + 14, cy - 8], fill=colour, width=4)
-    elif label == "MOVING":
-        # happy closed arcs ^ ^
-        draw.arc([lx - 14, cy - 12, lx + 14, cy + 12], 180, 360, fill=colour, width=4)
-        draw.arc([rx - 14, cy - 12, rx + 14, cy + 12], 180, 360, fill=colour, width=4)
+        _px(draw, lx, cy, _XEYE, 4, FACE_BAD)
+        _px(draw, rx, cy, _XEYE, 4, FACE_BAD)
     elif label == "ALERT":
-        # wide white eyes
-        for ex in (lx, rx):
-            draw.ellipse([ex - 13, cy - 15, ex + 13, cy + 15], outline=colour, width=3)
-            draw.ellipse([ex - 4, cy - 4, ex + 4, cy + 4], fill=colour)
+        # exclamation eyes
+        _px(draw, lx, cy, ("##", "##", "##", "..", "##"), 4, FACE_BAD)
+        _px(draw, rx, cy, ("##", "##", "##", "..", "##"), 4, FACE_BAD)
     elif blink:
-        draw.line([lx - 13, cy, lx + 13, cy], fill=colour, width=4)
-        draw.line([rx - 13, cy, rx + 13, cy], fill=colour, width=4)
+        _px_line(draw, lx, cy, 6, 4, FACE_EYE)
+        _px_line(draw, rx, cy, 6, 4, FACE_EYE)
     else:
-        # open eyes, pupils track: thinking looks up, idle drifts
-        shift = 5 if label == "THINKING" else (2 if now % 5.0 > 2.5 else -2)
+        # pixel hearts; thinking pupils drift up, idle idles side-side
+        shake = 1 if label == "THINKING" else 0
+        dr = -4 if label == "THINKING" else (2 if now % 5.0 > 2.5 else -2)
         for ex in (lx, rx):
-            draw.ellipse([ex - 13, cy - 13, ex + 13, cy + 13], outline=colour, width=3)
-            py = cy - 4 if label == "THINKING" else cy
-            draw.ellipse([ex - 5 + shift, py - 5, ex + 5 + shift, py + 5], fill=colour)
+            _px(draw, ex + dr, cy + dr - shake, _HEART, 4, FACE_EYE)
 
 
 def _face_mouth(draw, cx, cy, label, now, colour):
     if label == "ERROR":
-        # wavy frown
-        pts = [(cx - 20 + i, cy + (2 if i % 8 < 4 else -2)) for i in range(0, 41, 4)]
-        draw.line(pts, fill=colour, width=3)
+        _px(draw, cx, cy, _FROWN, 4, FACE_BAD)
     elif label == "ALERT":
-        draw.ellipse([cx - 8, cy - 10, cx + 8, cy + 10], outline=colour, width=3)
+        _px(draw, cx, cy, ("####", "####", "####"), 4, FACE_BAD)
     elif label == "SPEAKING":
-        # talking: open/close with a fast rhythm
-        open_h = 4 + 9 * abs(__import__("math").sin(now * 7.0))
-        draw.ellipse([cx - 15, cy - open_h, cx + 15, cy + open_h], outline=colour, width=3)
+        # talking: smile squashes/expands with a fast rhythm
+        scale = 1.0 + 0.35 * abs(__import__("math").sin(now * 7.0))
+        unit = max(2, int(4 * scale))
+        _px(draw, cx, cy, _SMILE, unit, FACE_MOUTH)
     elif label == "THINKING":
-        draw.ellipse([cx - 6, cy - 4, cx + 6, cy + 4], fill=colour)
-    elif label == "MOVING":
-        draw.arc([cx - 18, cy - 12, cx + 18, cy + 14], 20, 160, fill=colour, width=4)
-    else:  # IDLE / mission states: gentle smile
-        draw.arc([cx - 16, cy - 12, cx + 16, cy + 12], 20, 160, fill=colour, width=3)
+        _px_line(draw, cx, cy, 4, 4, FACE_MOUTH)
+    else:  # IDLE / MOVING / mission states: happy smile
+        _px(draw, cx, cy, _SMILE, 4, FACE_MOUTH)
 
 
 def render_face(status: RobotStatus, width: int = WIDTH,
                 height: int = HEIGHT, now: float = 0.0):
-    """Render the animated robot face as a PIL RGB image.
-
-    Emotion comes from status.state() (same label as the status
-    screen badge); `now` drives blinking / talking / pupil motion.
-    The state colour tints the face; a small label + clock footer
-    keeps the underlying status readable.
-    """
+    """Render the pixel-art robot face as a PIL RGB image."""
     from PIL import Image, ImageDraw
 
-    img = Image.new("RGB", (width, height), BG)
+    img = Image.new("RGB", (width, height), FACE_BG)
     draw = ImageDraw.Draw(img)
     label, colour = status.state()
-    cx, cy = width // 2, height // 2 - 6
+    cx, cy = width // 2, height // 2 - 16
     gap = min(width // 5, 52)
 
     _face_eyes(draw, cx, cy, gap, label, now, colour)
     _face_mouth(draw, cx, cy + height // 4, label, now, colour)
 
-    # brows: raised for alert/thinking, flat otherwise
-    brow_y = cy - 30 if label in ("ALERT", "THINKING") else cy - 24
+    # pink pixel blush under each eye (like the reference robot)
+    blush = FACE_BAD if label in ("ALERT", "ERROR") else FACE_BLUSH
     for ex in (cx - gap, cx + gap):
-        draw.line([ex - 14, brow_y, ex + 14, brow_y], fill=FG_DIM, width=3)
+        _px_line(draw, ex, cy + 22, 5, 3, blush)
 
     draw.text((8, 6), "AuRoRA", font=_font(12, bold=True), fill=FG_DIM)
     badge_w = draw.textlength(label, font=_font(12, bold=True))

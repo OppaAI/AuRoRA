@@ -165,7 +165,7 @@ def render_status(status: RobotStatus, width: int = WIDTH,
             value_colour = FG_DIM
         draw.text((14, y), row_label, font=row_font, fill=FG_DIM)
         draw.text((94, y), row_value, font=row_font, fill=value_colour)
-        y += 22
+        y += 20 if height <= 240 else 22
 
     # footer
     draw.text((10, height - 22), format_footer(status), font=small_font,
@@ -187,4 +187,95 @@ def render_splash(text: str = "AuRoRA starting…", width: int = WIDTH,
     draw.rectangle([0, 0, width, 34], fill=C_IDLE)
     draw.text((8, 8), "AuRoRA", font=title_font, fill=(10, 14, 18))
     draw.text((10, height // 2 - 10), text, font=_font(12), fill=FG)
+    return img
+
+
+# --- animated robot face -------------------------------------------------
+# Line-art face driven by RobotStatus.state(); animation is a pure
+# function of `now` (seconds, e.g. status.uptime_s) so frames are
+# deterministic and unit-testable off-robot.
+
+def _face_eyes(draw, cx, cy, gap, label, now, colour):
+    """Eyes per emotion; draws in place."""
+    lx, rx = cx - gap, cx + gap
+    blink = (now % 3.2) < 0.15 and label in ("IDLE", "SPEAKING", "MOVING")
+    if label == "ERROR":
+        # >_< squint
+        draw.line([lx - 14, cy - 8, lx, cy + 2, lx + 14, cy - 8], fill=colour, width=4)
+        draw.line([rx - 14, cy - 8, rx, cy + 2, rx + 14, cy - 8], fill=colour, width=4)
+    elif label == "MOVING":
+        # happy closed arcs ^ ^
+        draw.arc([lx - 14, cy - 12, lx + 14, cy + 12], 180, 360, fill=colour, width=4)
+        draw.arc([rx - 14, cy - 12, rx + 14, cy + 12], 180, 360, fill=colour, width=4)
+    elif label == "ALERT":
+        # wide white eyes
+        for ex in (lx, rx):
+            draw.ellipse([ex - 13, cy - 15, ex + 13, cy + 15], outline=colour, width=3)
+            draw.ellipse([ex - 4, cy - 4, ex + 4, cy + 4], fill=colour)
+    elif blink:
+        draw.line([lx - 13, cy, lx + 13, cy], fill=colour, width=4)
+        draw.line([rx - 13, cy, rx + 13, cy], fill=colour, width=4)
+    else:
+        # open eyes, pupils track: thinking looks up, idle drifts
+        shift = 5 if label == "THINKING" else (2 if now % 5.0 > 2.5 else -2)
+        for ex in (lx, rx):
+            draw.ellipse([ex - 13, cy - 13, ex + 13, cy + 13], outline=colour, width=3)
+            py = cy - 4 if label == "THINKING" else cy
+            draw.ellipse([ex - 5 + shift, py - 5, ex + 5 + shift, py + 5], fill=colour)
+
+
+def _face_mouth(draw, cx, cy, label, now, colour):
+    if label == "ERROR":
+        # wavy frown
+        pts = [(cx - 20 + i, cy + (2 if i % 8 < 4 else -2)) for i in range(0, 41, 4)]
+        draw.line(pts, fill=colour, width=3)
+    elif label == "ALERT":
+        draw.ellipse([cx - 8, cy - 10, cx + 8, cy + 10], outline=colour, width=3)
+    elif label == "SPEAKING":
+        # talking: open/close with a fast rhythm
+        open_h = 4 + 9 * abs(__import__("math").sin(now * 7.0))
+        draw.ellipse([cx - 15, cy - open_h, cx + 15, cy + open_h], outline=colour, width=3)
+    elif label == "THINKING":
+        draw.ellipse([cx - 6, cy - 4, cx + 6, cy + 4], fill=colour)
+    elif label == "MOVING":
+        draw.arc([cx - 18, cy - 12, cx + 18, cy + 14], 20, 160, fill=colour, width=4)
+    else:  # IDLE / mission states: gentle smile
+        draw.arc([cx - 16, cy - 12, cx + 16, cy + 12], 20, 160, fill=colour, width=3)
+
+
+def render_face(status: RobotStatus, width: int = WIDTH,
+                height: int = HEIGHT, now: float = 0.0):
+    """Render the animated robot face as a PIL RGB image.
+
+    Emotion comes from status.state() (same label as the status
+    screen badge); `now` drives blinking / talking / pupil motion.
+    The state colour tints the face; a small label + clock footer
+    keeps the underlying status readable.
+    """
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (width, height), BG)
+    draw = ImageDraw.Draw(img)
+    label, colour = status.state()
+    cx, cy = width // 2, height // 2 - 6
+    gap = min(width // 5, 52)
+
+    _face_eyes(draw, cx, cy, gap, label, now, colour)
+    _face_mouth(draw, cx, cy + height // 4, label, now, colour)
+
+    # brows: raised for alert/thinking, flat otherwise
+    brow_y = cy - 30 if label in ("ALERT", "THINKING") else cy - 24
+    for ex in (cx - gap, cx + gap):
+        draw.line([ex - 14, brow_y, ex + 14, brow_y], fill=FG_DIM, width=3)
+
+    draw.text((8, 6), "AuRoRA", font=_font(12, bold=True), fill=FG_DIM)
+    badge_w = draw.textlength(label, font=_font(12, bold=True))
+    draw.text((width - 8 - badge_w, 6), label,
+              font=_font(12, bold=True), fill=colour)
+    draw.text((8, height - 18), format_footer(status),
+              font=_font(10), fill=FG_DIM)
+    if status.error:
+        draw.text((width - 8 - draw.textlength(_clip(status.error, 20),
+                    font=_font(10)), height - 18),
+                  _clip(status.error, 20), font=_font(10), fill=C_ALERT)
     return img

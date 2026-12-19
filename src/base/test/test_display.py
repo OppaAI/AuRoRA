@@ -64,6 +64,7 @@ def test_render_produces_panel_sized_image():
 
 
 def test_panel_geometry_is_the_waveshare_1in5():
+    pytest.importorskip("spidev")
     from base.waveshare_lcd import WaveshareLCD15
     assert WaveshareLCD15.width == 240
     assert WaveshareLCD15.height == 280

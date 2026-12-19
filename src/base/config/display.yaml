@@ -4,10 +4,14 @@ display_node:
     # Waveshare 1.5in SPI panel: SPI0 CE0, DC=BCM25, RST=BCM27, BL=BCM12
     spi_bus: 0
     spi_device: 0
-    spi_freq: 10000000
+    spi_freq: 5000000
     dc_pin: 25
     rst_pin: 27
     bl_pin: 12
     refresh_hz: 2.0
     retry_s: 30.0
     splash_s: 2.0
+    # Panel mounted sideways: render landscape, rotate 270
+    rotate_deg: 270
+    # face = animated robot face; status = text rows screen
+    display_mode: face

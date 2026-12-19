@@ -18,7 +18,9 @@ from geometry_msgs.msg import Twist, Vector3
 from rclpy.node import Node
 from std_msgs.msg import Bool, Float32, String
 
-from .display_core import RobotStatus, render_splash, render_status
+from PIL import Image
+
+from .display_core import RobotStatus, render_face, render_splash, render_status
 
 
 class DisplayNode(Node):
@@ -29,13 +31,15 @@ class DisplayNode(Node):
         self.declare_parameter("enabled", True)
         self.declare_parameter("spi_bus", 0)
         self.declare_parameter("spi_device", 0)
-        self.declare_parameter("spi_freq", 10_000_000)
+        self.declare_parameter("spi_freq", 5_000_000)
         self.declare_parameter("dc_pin", 25)
         self.declare_parameter("rst_pin", 27)
         self.declare_parameter("bl_pin", 12)
         self.declare_parameter("refresh_hz", 2.0)
         self.declare_parameter("retry_s", 30.0)
         self.declare_parameter("splash_s", 2.0)
+        self.declare_parameter("rotate_deg", 90)
+        self.declare_parameter("display_mode", "face")
 
         self.enabled = bool(self.get_parameter("enabled").value)
         self.refresh_hz = max(0.5, float(self.get_parameter("refresh_hz").value))
@@ -131,13 +135,18 @@ class DisplayNode(Node):
             from .waveshare_lcd import WaveshareLCD15
             spi_bus = int(self.get_parameter("spi_bus").value)
             spi_device = int(self.get_parameter("spi_device").value)
+            try:
+                import spidev
+                spi = spidev.SpiDev(spi_bus, spi_device)
+            except ImportError:      # fallback if python3-spidev missing
+                from .display_spi import SpiDev
+                spi = SpiDev(spi_bus, spi_device)
             lcd = WaveshareLCD15(
+                spi=spi,
                 spi_freq=int(self.get_parameter("spi_freq").value),
                 rst=int(self.get_parameter("rst_pin").value),
                 dc=int(self.get_parameter("dc_pin").value),
-                bl=int(self.get_parameter("bl_pin").value),
-                spi_bus=spi_bus,
-                spi_device=spi_device)
+                bl=int(self.get_parameter("bl_pin").value))
             lcd.Init()
             lcd.clear()
             self._lcd = lcd
@@ -188,8 +197,24 @@ class DisplayNode(Node):
         self.status.clock = time.strftime("%H:%M:%S")
         self.status.camera_seen = (now - self._last_camera) < 5.0
 
-        if now - self._started_at < self.splash_s:
+        # Panel is mounted sideways: render landscape, transpose into the
+        # native 240x280 framebuffer so text reads upright on the mount.
+        rotate_deg = int(self.get_parameter("rotate_deg").value) % 360
+        face = str(self.get_parameter("display_mode").value) == "face"
+        if rotate_deg in (90, 270):
+            if now - self._started_at < self.splash_s:
+                image = render_splash(width=280, height=240)
+            elif face:
+                image = render_face(self.status, width=280, height=240,
+                                    now=self.status.uptime_s)
+            else:
+                image = render_status(self.status, width=280, height=240)
+            image = image.transpose(
+                Image.ROTATE_90 if rotate_deg == 90 else Image.ROTATE_270)
+        elif now - self._started_at < self.splash_s:
             image = render_splash()
+        elif face:
+            image = render_face(self.status, now=self.status.uptime_s)
         else:
             image = render_status(self.status)
         self._push(image)

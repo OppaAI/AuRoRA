@@ -1,0 +1,9 @@
+camera_node:
+  ros__parameters:
+    device: /dev/video0
+    width: 640
+    height: 480
+    fps: 5.0
+    topic: /oakd/image/compressed
+    jpeg_quality: 80
+    frame_id: oakd

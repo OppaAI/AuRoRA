@@ -1,96 +1,21 @@
 """Waveshare 1.5inch SPI LCD (240x280, ST7789) driver for the robot.
 
-Vendored from the Waveshare sample package shipped on the robot
-(~/LCD_1.5_Code/Jetson Nano/python/lib/LCD_1inch5.py, MIT licensed)
-and adapted so it runs without python3-spidev:
-
-  * SPI goes through base.display_spi (dependency-free ioctl shim).
-  * Control lines (DC/RST/BL) go through Jetson.GPIO, BCM numbering.
-  * Wiring follows the Waveshare Jetson table:
-        VCC -> 3.3V      GND -> GND
-        DIN -> SPI0_MOSI CLK -> SPI0_SCK  CS -> CE0
-        DC  -> BCM25     RST -> BCM27     BL  -> BCM12
-
-Only the vendor's hardware-facing parts (init sequence, window setting,
-RGB565 conversion) are kept; the class is renamed WaveshareLCD15 so it
-cannot clash with the original package.
+The panel class below is the vendor's LCD_1inch5 (MIT licensed, from
+~/LCD_1.5_Code/Jetson Nano/python/lib/) renamed to WaveshareLCD15 and
+rebased onto base.vendor_lcdconfig.RaspberryPi — the vendor's own
+hardware layer, kept verbatim.  An earlier hand-adapted hardware layer
+(SPI shim + digital backlight) left the panel blank on this robot;
+the vendor path (real spidev + hardware-PWM backlight, 40 MHz default)
+is what works, so it is used as-is.
 """
 from __future__ import annotations
 
-from .display_spi import SpiDev
-
-
-class LcdConfig:
-    """Hardware layer: SPI bus + DC/RST/BL control lines."""
-
-    def __init__(self, spi=None, spi_freq: int = 10_000_000,
-                 rst: int = 27, dc: int = 25, bl: int = 12,
-                 bl_freq: int = 1000, spi_bus: int = 0, spi_device: int = 0):
-        self.RST_PIN = rst
-        self.DC_PIN = dc
-        self.BL_PIN = bl
-        self.SPEED = spi_freq
-        self.BL_freq = bl_freq
-        import numpy as np
-        self.np = np
-        from Jetson import GPIO          # imported late: not needed to import this module
-        self.GPIO = GPIO
-        GPIO.setmode(GPIO.BCM)
-        if spi is None:
-            spi = SpiDev(spi_bus, spi_device)
-        self.SPI = spi
-        self.SPI.max_speed_hz = spi_freq
-        self.SPI.mode = 0b00
-
-    # --- GPIO helpers ---
-    def digital_write(self, pin, value):
-        self.GPIO.output(pin, value)
-
-    def digital_read(self, pin):
-        return self.GPIO.input(pin)
-
-    def delay_ms(self, delaytime):
-        import time
-        time.sleep(delaytime / 1000.0)
-
-    # --- SPI helpers ---
-    def spi_writebyte(self, data):
-        if self.SPI is not None:
-            self.SPI.writebytes(data)
-
-    def bl_DutyCycle(self, duty):
-        self._pwm.ChangeDutyCycle(duty)
-
-    def bl_Frequency(self, freq):
-        self._pwm.ChangeFrequency(freq)
-
-    def module_init(self):
-        self.GPIO.setup(self.RST_PIN, self.GPIO.OUT)
-        self.GPIO.setup(self.DC_PIN, self.GPIO.OUT)
-        self.GPIO.setup(self.BL_PIN, self.GPIO.OUT)
-        self.GPIO.output(self.BL_PIN, self.GPIO.HIGH)
-        if self.SPI is not None:
-            self.SPI.max_speed_hz = self.SPEED
-            self.SPI.mode = 0b00
-        return 0
-
-    def module_exit(self):
-        if self.SPI is not None:
-            try:
-                self.SPI.close()
-            except Exception:
-                pass
-        try:
-            self.GPIO.output(self.RST_PIN, 1)
-            self.GPIO.output(self.DC_PIN, 0)
-            self.GPIO.output(self.BL_PIN, 0)   # backlight off on shutdown
-        except Exception:
-            pass
+from .vendor_lcdconfig import RaspberryPi
 
 
 import time
 
-class WaveshareLCD15(LcdConfig):
+class WaveshareLCD15(RaspberryPi):
 
     width = 240
     height = 280 

@@ -2,7 +2,8 @@
 reasoner, find-master mission, ASR.
 
 speech:=false / pantilt:=false / reasoner:=false /
-find_master:=false / asr:=false / webui:=false to opt out.
+find_master:=false / asr:=false / webui:=false /
+display:=false / camera:=false to opt out.
 Nav2/SLAM roadmap step 3-4.
 """
 import os
@@ -19,6 +20,7 @@ def generate_launch_description():
     share = get_package_share_directory("base")
     sensors = os.path.join(share, "config", "sensors.yaml")
     display = os.path.join(share, "config", "display.yaml")
+    camera = os.path.join(share, "config", "camera.yaml")
     return LaunchDescription([
         DeclareLaunchArgument("speech", default_value="true"),
         DeclareLaunchArgument("pantilt", default_value="true"),
@@ -27,6 +29,7 @@ def generate_launch_description():
         DeclareLaunchArgument("asr", default_value="true"),
         DeclareLaunchArgument("webui", default_value="true"),
         DeclareLaunchArgument("display", default_value="true"),
+        DeclareLaunchArgument("camera", default_value="true"),
         Node(package="base", executable="safety_node",
              name="safety_node"),
         Node(package="base", executable="motor_bridge",
@@ -54,4 +57,7 @@ def generate_launch_description():
         Node(package="base", executable="display_node",
              name="display_node", parameters=[display],
              condition=IfCondition(LaunchConfiguration("display"))),
+        Node(package="base", executable="camera_node",
+             name="camera_node", parameters=[camera],
+             condition=IfCondition(LaunchConfiguration("camera"))),
     ])

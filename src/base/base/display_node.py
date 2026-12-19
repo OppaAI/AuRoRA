@@ -18,22 +18,7 @@ from geometry_msgs.msg import Twist, Vector3
 from rclpy.node import Node
 from std_msgs.msg import Bool, Float32, String
 
-import os
-
 from PIL import Image
-
-# Mochi GIF animations (Dasai personal-use assets, kept outside
-# the repo in ~/mochi_gifs) mapped from robot state label.
-#
-STATE_GIFS = {
-    "IDLE": "happy.gif",
-    "THINKING": "distracted.gif",
-    "SPEAKING": "hello.gif",
-    "MOVING": "dancing.gif",
-    "ALERT": "surprised.gif",
-    "ERROR": "devil.gif",
-}
-DEFAULT_GIF = "sparkle.gif"
 
 from .display_core import RobotStatus, render_face, render_splash, render_status
 
@@ -55,15 +40,8 @@ class DisplayNode(Node):
         self.declare_parameter("splash_s", 2.0)
         self.declare_parameter("rotate_deg", 90)
         self.declare_parameter("display_mode", "face")
-        self.declare_parameter("gif_dir", "~/mochi_gifs")
 
         self.enabled = bool(self.get_parameter("enabled").value)
-        self.gif_dir = os.path.expanduser(
-            str(self.get_parameter("gif_dir").value))
-        self._gifs = {}
-        self._gif_name = None
-        self._gif_idx = 0
-        self._gif_until = 0.0
         self.refresh_hz = max(0.5, float(self.get_parameter("refresh_hz").value))
         self.retry_s = float(self.get_parameter("retry_s").value)
         self.splash_s = float(self.get_parameter("splash_s").value)
@@ -189,44 +167,6 @@ class DisplayNode(Node):
     def _mode(self) -> str:
         return str(self.get_parameter("display_mode").value)
 
-    def _gif_frame(self, label: str, now: float, width: int, height: int):
-        """Current GIF frame for the robot state, aspect-fit on black.
-
-        Frame timing comes from each GIF's own durations. Returns
-        None if the animation file is missing (caller falls back
-        to the drawn face).
-        """
-        name = STATE_GIFS.get(label, DEFAULT_GIF)
-        path = os.path.join(self.gif_dir, name)
-        try:
-            if name != self._gif_name:
-                if name not in self._gifs:
-                    from PIL import Image as PILImage
-                    self._gifs[name] = PILImage.open(path)
-                self._gif_name = name
-                self._gif_idx = 0
-                self._gif_until = now
-            gif = self._gifs[name]
-            n_frames = getattr(gif, "n_frames", 1)
-            if now >= self._gif_until:
-                self._gif_idx = (self._gif_idx + 1) % n_frames
-                dur_ms = gif.info.get("duration", 120)
-                self._gif_until = now + max(20, dur_ms) / 1000.0
-            gif.seek(self._gif_idx)
-            rgba = gif.convert("RGBA")
-            canvas = Image.new("RGB", (width, height), (0, 0, 0))
-            scale = min(width / rgba.width, height / rgba.height)
-            size = (max(1, int(rgba.width * scale)),
-                    max(1, int(rgba.height * scale)))
-            frame = rgba.resize(size, Image.LANCZOS)
-            canvas.paste(frame, ((width - size[0]) // 2,
-                                 (height - size[1]) // 2),
-                         frame if frame.mode == "RGBA" else None)
-            return canvas
-        except Exception as exc:
-            self.get_logger().warn(f"GIF {name} unavailable: {exc}")
-            return None
-
     def _push(self, image) -> None:
         if self._lcd is None:
             return
@@ -252,9 +192,7 @@ class DisplayNode(Node):
 
         if not self.enabled or self._lcd is None:
             return
-        interval = (0.2 if self._mode() == "gif"
-                    else 1.0 / self.refresh_hz)
-        if now - self._last_draw < interval:
+        if now - self._last_draw < 1.0 / self.refresh_hz:
             return
         self._last_draw = now
 
@@ -270,12 +208,6 @@ class DisplayNode(Node):
         if rotate_deg in (90, 270):
             if now - self._started_at < self.splash_s:
                 image = render_splash(width=280, height=240)
-            elif mode == "gif":
-                label, _ = self.status.state()
-                image = self._gif_frame(label, now, 280, 240)
-                if image is None:
-                    image = render_face(self.status, width=280, height=240,
-                                        now=self.status.uptime_s)
             elif face:
                 image = render_face(self.status, width=280, height=240,
                                     now=self.status.uptime_s)
@@ -285,11 +217,6 @@ class DisplayNode(Node):
                 Image.ROTATE_90 if rotate_deg == 90 else Image.ROTATE_270)
         elif now - self._started_at < self.splash_s:
             image = render_splash()
-        elif mode == "gif":
-            label, _ = self.status.state()
-            image = self._gif_frame(label, now, 240, 280)
-            if image is None:
-                image = render_face(self.status, now=self.status.uptime_s)
         elif face:
             image = render_face(self.status, now=self.status.uptime_s)
         else:

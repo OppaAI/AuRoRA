@@ -68,12 +68,21 @@ class RobotStatus:
             return "ERROR", C_ALERT
         if self.obstacle_close:
             return "ALERT", C_ALERT
+        # Emotions beyond the original six, inspired by PyCozmo's
+        # procedural-face expressions (MIT, zayfod/pycozmo): parameter
+        # per identity via signals the robot already reports.
+        if self.person and self.person.strip().lower() != "none":
+            return "EXCITED", C_IDLE
+        if "?" in (self.heard or ""):
+            return "CONFUSED", C_THINK
         if self.moving:
             return "MOVING", C_BUSY
         if self.speaking:
             return "SPEAKING", C_BUSY
         if self.thinking:
             return "THINKING", C_THINK
+        if self.uptime_s > 180:
+            return "SLEEPY", C_BUSY
         if self.mission_state.lower() not in (
                 "", "unknown", "idle", "done", "complete", "found", "failed"):
             return self.mission_state.upper()[:10], C_BUSY
@@ -221,6 +230,16 @@ _XEYE = (
     "##..##",
 )
 
+_STAR = (
+    "...#...",
+    "...#...",
+    "#######",
+    ".#####.",
+    "..###..",
+    ".##.##.",
+    "##...##",
+)
+
 _SMILE = (
     "##....##",
     "#......#",
@@ -260,7 +279,19 @@ def _px_line(draw, cx, cy, n, unit, colour):
 def _face_eyes(draw, cx, cy, gap, label, now, colour):
     lx, rx = cx - gap, cx + gap
     blink = (now % 3.2) < 0.15 and label in ("IDLE", "SPEAKING", "MOVING")
-    if label == "ERROR":
+    if label == "SLEEPY":
+        # closed eyes (heavy lids), dim
+        _px_line(draw, lx, cy, 6, 4, FG_DIM)
+        _px_line(draw, rx, cy, 6, 4, FG_DIM)
+    elif label == "CONFUSED":
+        # one wide heart, one squinting line
+        _px(draw, lx, cy, _HEART, 4, FACE_EYE)
+        _px_line(draw, rx, cy, 6, 4, FACE_EYE)
+    elif label == "EXCITED":
+        # star eyes
+        _px(draw, lx, cy, _STAR, 4, FACE_EYE)
+        _px(draw, rx, cy, _STAR, 4, FACE_EYE)
+    elif label == "ERROR":
         _px(draw, lx, cy, _XEYE, 4, FACE_BAD)
         _px(draw, rx, cy, _XEYE, 4, FACE_BAD)
     elif label == "ALERT":
@@ -279,7 +310,14 @@ def _face_eyes(draw, cx, cy, gap, label, now, colour):
 
 
 def _face_mouth(draw, cx, cy, label, now, colour):
-    if label == "ERROR":
+    if label == "SLEEPY":
+        _px_line(draw, cx, cy, 3, 4, FG_DIM)
+    elif label == "CONFUSED":
+        pts = [(cx - 20 + i, cy + (2 if (i // 4) % 2 else -2)) for i in range(0, 41, 4)]
+        draw.line(pts, fill=FACE_EYE, width=3)
+    elif label == "EXCITED":
+        _px(draw, cx, cy, _SMILE, 5, FACE_MOUTH)
+    elif label == "ERROR":
         _px(draw, cx, cy, _FROWN, 4, FACE_BAD)
     elif label == "ALERT":
         _px(draw, cx, cy, ("####", "####", "####"), 4, FACE_BAD)
@@ -313,6 +351,13 @@ def render_face(status: RobotStatus, width: int = WIDTH,
     for ex in (cx - gap, cx + gap):
         _px_line(draw, ex, cy + 22, 5, 3, blush)
 
+    if label == "SLEEPY":
+        import math as _math
+        zz = int(6 + 4 * _math.sin(now * 1.5))
+        draw.text((cx + gap + 22, cy - 44 + zz), "Z", font=_font(16, bold=True), fill=FG_DIM)
+        draw.text((cx + gap + 34, cy - 58 + zz), "z", font=_font(12, bold=True), fill=FG_DIM)
+    if label == "CONFUSED":
+        draw.text((cx + gap + 26, cy - 52), "?", font=_font(24, bold=True), fill=FACE_EYE)
     draw.text((8, 6), "AuRoRA", font=_font(12, bold=True), fill=FG_DIM)
     badge_w = draw.textlength(label, font=_font(12, bold=True))
     draw.text((width - 8 - badge_w, 6), label,

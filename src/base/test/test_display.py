@@ -1,9 +1,10 @@
 """Tests for the SPI status display: status model, layout, SPI shim."""
 import pytest
 
-from base.display_core import (C_ALERT, C_IDLE, RobotStatus,
-                               format_display_status, format_footer,
-                               format_rows, mouth_open_height, render_face,
+from base.display_core import (BLINK_CLOSED, C_ALERT, C_IDLE,
+                               RobotStatus, format_display_status,
+                               format_footer, format_rows, is_blinking,
+                               mouth_open_height, render_face,
                                render_status)
 from base.face_expressions import (EXPRESSIONS, pick_expression,
                                    render_expression)
@@ -149,6 +150,34 @@ def test_blink_frame_differs_from_open_eyes():
     pytest.importorskip("PIL")
     open_eyes = render_face(RobotStatus(), width=280, height=240, now=1.0)
     blinking = render_face(RobotStatus(), width=280, height=240, now=0.05)
+    assert open_eyes.tobytes() != blinking.tobytes()
+
+
+def test_blink_held_across_webui_poll_cadence():
+    # WebUI /face.jpg polls at 5fps (200ms): the old 0.14s blink fell
+    # between polls and was never seen.  Closed must exceed one poll
+    # interval so at least one sampled frame shows it.
+    assert BLINK_CLOSED > 0.2
+    assert is_blinking(0.0) and is_blinking(0.2)
+    assert not is_blinking(1.0)
+    # Any poll phase catches a blink within one period.
+    for phase in (0.0, 0.07, 0.13, 0.19):
+        samples = [phase + 0.2 * i for i in range(20)]
+        assert any(is_blinking(t) for t in samples), phase
+
+
+def test_blink_visible_in_alert_error_and_expression():
+    pytest.importorskip("PIL")
+    for status in (RobotStatus(obstacle_m=0.2),
+                   RobotStatus(error="boom"),
+                   RobotStatus(person="master"),
+                   RobotStatus(heard="what?")):
+        open_eyes = render_face(status, width=280, height=240, now=1.0)
+        blinking = render_face(status, width=280, height=240, now=0.1)
+        assert open_eyes.tobytes() != blinking.tobytes(), status.state()
+    expr = EXPRESSIONS[0]
+    open_eyes = render_expression(expr, width=280, height=240, now=1.0)
+    blinking = render_expression(expr, width=280, height=240, now=0.1)
     assert open_eyes.tobytes() != blinking.tobytes()
 
 

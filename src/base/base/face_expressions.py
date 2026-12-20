@@ -21,6 +21,14 @@ from dataclasses import dataclass
 
 BG = (0, 0, 0)
 EYE = (245, 248, 250)
+# Same blink timing as display_core: held 0.34s so the WebUI 5fps
+# poll (200ms/frame) always samples it; 0.14s fell between polls.
+BLINK_PERIOD = 3.2
+BLINK_CLOSED = 0.34
+
+
+def is_blinking(now: float) -> bool:
+    return (now % BLINK_PERIOD) < BLINK_CLOSED
 BLUSH = (255, 140, 170)
 HELMET = (70, 80, 95)
 ACCENTS = {
@@ -253,12 +261,12 @@ def _star(draw, cx, cy, r, colour):
 
 
 def _eye(draw, kind, cx, cy, w, h, accent, blink):
-    if blink and kind in ("pill", "wide", "narrow", "half", "ring", "dot",
-                          "arc_happy"):
-        if kind == "arc_happy":
-            draw.line([cx - w // 2, cy, cx + w // 2, cy], fill=EYE, width=6)
-            return
-        h = 6
+    if blink and kind not in ("arc_sleepy", "closed"):
+        # Clear eyelid line for every eye shape (heart/star/spiral/
+        # brows included), held BLINK_CLOSED so polls sample it.
+        draw.line([cx - w // 2 - 4, cy, cx + w // 2 + 4, cy],
+                  fill=EYE, width=7)
+        return
     if kind == "pill":
         draw.rounded_rectangle([cx - w // 2, cy - h // 2, cx + w // 2,
                                 cy + h // 2], radius=w // 2, fill=EYE)
@@ -620,7 +628,7 @@ def render_expression(expr: Expression, width: int = 280, height: int = 240,
     gap = max(34, width // 6)
     eye_w, eye_h = max(26, width // 8), max(44, height // 4)
     my = cy + height // 4
-    blink = (now % 3.4) < 0.14
+    blink = is_blinking(now)
     gx, gy = expr.gaze
     if expr.category == "idle" and expr.gaze == (0, 0):
         gx = int(6 * math.sin(now * 0.7))
@@ -639,7 +647,10 @@ def render_expression(expr: Expression, width: int = 280, height: int = 240,
     for sign in (-1, 1):
         ex, ey = cx + sign * gap + gx, cy + gy
         kind = expr.eye
-        if kind == "wink_l" and sign < 0 or kind == "wink_r" and sign > 0:
+        if blink and kind in ("wink_l", "wink_r", "gt_lt"):
+            draw.line([ex - eye_w // 2 - 4, ey, ex + eye_w // 2 + 4, ey],
+                      fill=EYE, width=7)
+        elif kind == "wink_l" and sign < 0 or kind == "wink_r" and sign > 0:
             draw.arc([ex - eye_w // 2 - 4, ey - eye_w // 3,
                       ex + eye_w // 2 + 4, ey + eye_w // 3], 20, 160,
                      fill=EYE, width=7)

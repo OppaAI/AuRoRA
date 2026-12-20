@@ -10,6 +10,8 @@ Topics:
                         none exists yet; also accepted on
                         oakd/detections (sensors.yaml topic name)
   in  nearest_obstacle_m std_msgs/Float32 fallback stop distance
+  in  /oak/cliff        std_msgs/Bool drop hazard (wander won't
+                        drive forward into a cliff)
   in  pantilt_state     geometry_msgs/Vector3 labels VLM frames
   in  camera_frame      std_msgs/String base64 frame for the VLM;
                         TODO publish OAK-D / pan-tilt frames here,
@@ -65,6 +67,8 @@ if rclpy:
                                      self.on_detection, 10)
             self.create_subscription(Float32, "nearest_obstacle_m",
                                      self.on_nearest, 10)
+            self.create_subscription(Bool, "/oak/cliff",
+                                     self.on_cliff, 10)
             self.create_subscription(Vector3, "pantilt_state",
                                      self.on_pantilt, 10)
             self.create_subscription(String, "camera_frame",
@@ -108,6 +112,9 @@ if rclpy:
 
         def on_nearest(self, msg):
             self.machine.on_nearest(msg.data)
+
+        def on_cliff(self, msg):
+            self.machine.on_cliff(msg.data)
 
         def on_pantilt(self, msg):
             self.machine.pantilt = {"pan_deg": msg.x, "tilt_deg": msg.y}

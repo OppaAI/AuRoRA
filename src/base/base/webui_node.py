@@ -81,7 +81,8 @@ class WebUi:
             date=date or datetime.date.today().isoformat())
         self.status = {"nearest_obstacle_m": None, "sensors_fresh": False,
                        "pantilt": {"pan": 0.0, "tilt": 0.0},
-                       "find_master_state": "unknown", "speaking": False}
+                       "find_master_state": "unknown", "speaking": False,
+                       "autonomous": False, "detections": []}
         self.frames = {"oak": None, "pantilt": None}   # jpeg bytes
         self._frame_pub_at = 0.0
         self.face = FaceTracker()
@@ -89,6 +90,9 @@ class WebUi:
     # --- inbound ROS state ---
     def on_status(self, key, value):
         self.status[key] = value
+        if key == "find_master_state":
+            self.status["autonomous"] = str(value or "unknown") not in (
+                "IDLE", "DONE", "unknown")
         self.face.on_status(key, value)
 
     def on_rms(self, level):
@@ -96,6 +100,22 @@ class WebUi:
 
     def on_person(self, text):
         self.face.on_person(text)
+        try:
+            payload = json.loads(text) if isinstance(
+                text, (str, bytes)) else text
+        except ValueError:
+            return
+        items = payload.get("detections") if isinstance(
+            payload, dict) else payload
+        if isinstance(items, dict):
+            items = [items]
+        if isinstance(items, list):
+            self.status["detections"] = [
+                {"label": str(d.get("label", "?")),
+                 "confidence": round(float(d.get("confidence", 0)), 2),
+                 "distance_m": d.get("distance_m"),
+                 "bearing_deg": d.get("bearing_deg")}
+                for d in items[:5] if isinstance(d, dict)]
 
     def on_cmd_vel(self, linear, angular):
         self.face.on_cmd_vel(linear, angular)
@@ -151,6 +171,21 @@ class WebUi:
         self.deadman.stop()
         self.publish("cmd_vel_raw", (0.0, 0.0))
         return {"stopped": True}
+
+    def autonomous(self, body):
+        """Start/stop autonomous action (find_master mission).
+
+        Publishes find_master Bool, which find_master_node turns
+        into SEARCH/WANDER/APPROACH/DESCRIBE; velocity still goes
+        through cmd_vel_raw + safety_node. Stop sends find_master
+        false (machine cancels, zeroes velocity) plus a zero.
+        """
+        on = bool(body.get("on"))
+        self.publish("find_master", on)
+        self.status["autonomous"] = on
+        if not on:
+            self.stop()
+        return {"autonomous": on}
 
     def tick(self):
         """10 Hz: publish zero once when heartbeat expires."""
@@ -319,6 +354,7 @@ def make_handler(ui):
                 "find_master": lambda: (
                     ui.publish("find_master", bool(body.get("on"))),
                     {"find_master": bool(body.get("on"))})[1],
+                "autonomous": lambda: ui.autonomous(body),
                 "say": lambda: (ui.publish(
                     "say", str(body.get("text") or "")[:300]),
                     {"said": True})[1],
@@ -350,7 +386,8 @@ if rclpy:
             super().__init__("webui_node")
             self.declare_parameter(
                 "port", int(os.environ.get("WEBUI_PORT", "8088")))
-            self.declare_parameter("oak_image_topic", "/oakd/image")
+            self.declare_parameter(
+                "oak_image_topic", "/oak/color/image_raw")
             self.declare_parameter("pantilt_image_topic",
                                    "/pantilt/image")
             self.pubs = {

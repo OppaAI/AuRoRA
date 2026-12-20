@@ -3,9 +3,12 @@
 Sequence (user request): look around the room for master, stop in
 front of him, sweep again and describe him and what he is wearing.
 
-States: IDLE -> SEARCH -> APPROACH -> ARRIVED -> DESCRIBE -> DONE
-SEARCH sweeps the pan-tilt, then rotates the base ~90 deg, repeat up
-to max_search_rounds, then gives up out loud. APPROACH drives only
+States: IDLE -> SEARCH -> APPROACH -> DESCRIBE -> DONE, plus
+WANDER after the search rounds when wander_enabled: instead of
+giving up, the robot looks around, creeps forward, turns, and
+repeats (checking hazards first, and spotting a person sends it
+to APPROACH). SEARCH sweeps the pan-tilt, then rotates the base
+~90 deg, repeat up to max_search_rounds. APPROACH drives only
 via cmd_vel_raw actions (safety gate downstream vetoes); it never
 emits cmd_vel_safe or motor commands. DESCRIBE sweeps, asks the
 reasoner/VLM for a spoken-style description, says the reply, or a
@@ -48,6 +51,12 @@ class FindMasterParams:
     lost_person_s: float = 5.0          # no detection -> SEARCH again
     describe_sweep_s: float = 8.0       # sweep before asking VLM
     describe_timeout_s: float = 35.0    # reasoner HTTP timeout is 30
+    wander_enabled: bool = True         # keep looking/moving, not give up
+    wander_speed: float = 0.15          # creep forward between looks
+    wander_look_s: float = 6.0          # pan-tilt look, stationary
+    wander_drive_s: float = 3.0         # short drive, then look again
+    wander_turn_s: float = 1.5          # turn ~45 deg between drives
+    wander_hazard_m: float = 0.5        # don't drive forward this close
 
 
 def parse_person_detection(payload, min_confidence=0.5):
@@ -122,7 +131,9 @@ class FindMaster:
         self.state = "IDLE"
         self.round = 0
         self.phase = None          # SEARCH: "sweep" | "rotate"
+                                   # WANDER: "look" | "drive" | "turn"
         self.phase_until = 0.0
+        self.cliff = False         # /oak/cliff hazard feed
         self.approach_started = 0.0
         self.last_seen = None      # (detection, monotonic time)
         self.nearest_m = None      # fallback distance source
@@ -148,11 +159,21 @@ class FindMaster:
     def on_nearest(self, nearest_m):
         self.nearest_m = _num(nearest_m, None)
 
+    def on_cliff(self, cliff):
+        self.cliff = bool(cliff)
+
+    def _hazard(self):
+        if self.cliff:
+            return True
+        return self.nearest_m is not None and \
+            self.nearest_m < self.p.wander_hazard_m
+
     def on_detection(self, detection, now):
-        if detection is None or self.state not in ("SEARCH", "APPROACH"):
+        if detection is None or self.state not in (
+                "SEARCH", "APPROACH", "WANDER"):
             return []
         self.last_seen = (detection, now)
-        if self.state == "SEARCH":
+        if self.state in ("SEARCH", "WANDER"):
             self.state = "APPROACH"
             self.approach_started = now
             return [self._state(), self._vel(0.0, 0.0)]
@@ -174,6 +195,8 @@ class FindMaster:
             return self._tick_approach(now)
         if self.state == "DESCRIBE":
             return self._tick_describe(now)
+        if self.state == "WANDER":
+            return self._tick_wander(now)
         return []
 
     def _tick_search(self, now):
@@ -185,8 +208,10 @@ class FindMaster:
             self.phase = "rotate"
             self.phase_until = now + self.p.search_rotate_s
             return [self._vel(0.0, self.p.turn_speed)]
-        # rotate finished: next round or give up
+        # rotate finished: next round, wander, or give up
         if self.round >= self.p.max_search_rounds:
+            if self.p.wander_enabled:
+                return self._enter_wander(now)
             self.state = "DONE"
             return [self._state(), self._vel(0.0, 0.0),
                     {"type": "say", "text": GIVE_UP_LINE}]
@@ -217,6 +242,30 @@ class FindMaster:
         linear = self.p.approach_speed if facing else 0.0
         return [self._vel(linear, angular)]
 
+    def _tick_wander(self, now):
+        if now < self.phase_until:
+            if self.phase == "drive":
+                if self._hazard():
+                    return [self._vel(0.0, 0.0)]
+                return [self._vel(self.p.wander_speed, 0.0)]
+            if self.phase == "turn" and not self._hazard():
+                return [self._vel(0.0, self.p.turn_speed)]
+            return []
+        if self.phase == "look":
+            self.phase = "drive"
+            self.phase_until = now + self.p.wander_drive_s
+            if self._hazard():
+                return [self._vel(0.0, 0.0)]
+            return [self._vel(self.p.wander_speed, 0.0)]
+        if self.phase == "drive":
+            self.phase = "turn"
+            self.phase_until = now + self.p.wander_turn_s
+            return [self._vel(0.0, 0.0)]
+        # turn finished: look again
+        self.phase = "look"
+        self.phase_until = now + self.p.wander_look_s
+        return [self._vel(0.0, 0.0), {"type": "look_around"}]
+
     def _tick_describe(self, now):
         if now < self.describe_until:
             return []
@@ -234,6 +283,14 @@ class FindMaster:
         self.state = "SEARCH"
         self.phase = "sweep"
         self.phase_until = now + self.p.search_sweep_s
+        return [self._state(), self._vel(0.0, 0.0),
+                {"type": "look_around"}]
+
+    def _enter_wander(self, now):
+        self.state = "WANDER"
+        self.last_seen = None
+        self.phase = "look"
+        self.phase_until = now + self.p.wander_look_s
         return [self._state(), self._vel(0.0, 0.0),
                 {"type": "look_around"}]
 

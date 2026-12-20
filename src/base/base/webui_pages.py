@@ -78,6 +78,11 @@ DRIVE = HEAD + """<h1>Drive + Chat</h1>
 <option value=pantilt>Pan-tilt</option></select>
 <span id=camstate></span></p>
 <div class=card id=status>status…</div>
+<div class=card><h3>Autonomous</h3>
+<button onclick="post('/api/autonomous',{on:true})">Start autonomous</button>
+<button class=stop onclick="post('/api/autonomous',{on:false})">Stop autonomous</button>
+<p id=autonomous>Autonomous: <b>off</b></p>
+<p id=detections>Sees: —</p></div>
 <div class=card><h3>Find master</h3>
 <button onclick="post('/api/find_master',{on:true})">Start</button>
 <button class=stop onclick="post('/api/find_master',{on:false})">Cancel</button>
@@ -142,6 +147,11 @@ document.getElementById('status').innerHTML=
 'Sensors fresh: <b>'+s.sensors_fresh+'</b><br>Pan/tilt: <b>'+
 s.pantilt.pan+'° / '+s.pantilt.tilt+'°</b><br>Find-master: <b>'+
 s.find_master_state+'</b><br>Speaking: <b>'+s.speaking+'</b>';
+document.getElementById('autonomous').innerHTML=
+'Autonomous: <b>'+(s.autonomous?'ON':'off')+'</b>';
+document.getElementById('detections').textContent='Sees: '+
+((s.detections||[]).map(d=>d.label+' '+(d.distance_m!=null?
+d.distance_m.toFixed(1)+'m':'')+' ('+d.confidence+')').join(', ')||'—');
 document.getElementById('camstate').textContent=
 s.camera.oak||s.camera.pantilt?'live':'no frame yet (placeholder)';
 let log=document.getElementById('chatlog');

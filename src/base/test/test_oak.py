@@ -4,7 +4,8 @@ import os
 import pytest
 import yaml
 
-from base.oak_core import cliff_check, pack_image
+from base.oak_core import (build_detections, cliff_check, pack_image,
+                           bbox_bearing_deg, bbox_distance_m)
 
 
 def floor(mm=600, h=100, w=100):
@@ -76,3 +77,53 @@ def test_oak_yaml_is_ros_params():
     params = cfg["oak_node"]["ros__parameters"]
     assert params["fps"] == 15.0
     assert params["cliff_far_mm"] == 1500
+
+
+def _depth(h=100, w=100, mm=2000):
+    return [[mm] * w for _ in range(h)]
+
+
+def test_bbox_distance_uses_median_centre():
+    depth = _depth(mm=0)
+    for r in range(40, 60):
+        for c in range(40, 60):
+            depth[r][c] = 1500
+    assert bbox_distance_m(depth, 0.4, 0.4, 0.6, 0.6) == 1.5
+    assert bbox_distance_m(_depth(mm=0), 0.4, 0.4, 0.6, 0.6) is None
+    assert bbox_distance_m(None, 0.4, 0.4, 0.6, 0.6) is None
+
+
+def test_bbox_bearing_intrinsics_and_fallback():
+    # Centre frame with fx=400, cx=320 on a 640-wide frame: zero.
+    assert bbox_bearing_deg(0.45, 0.55, [400, 0, 320]) == 0.0
+    # Object right of centre (u=512) -> negative (right) bearing.
+    b = bbox_bearing_deg(0.75, 0.85, [400, 0, 320])
+    assert b < 0 and abs(b - (-25.6)) < 1.0
+    # Fallback HFOV: right of centre -> negative.
+    assert bbox_bearing_deg(0.6, 0.8, None) < 0
+
+
+def test_build_detections_labels_distances_filters():
+    depth = _depth(mm=2000)
+    dets = build_detections([
+        {"label": 0, "confidence": 0.9, "xmin": 0.4, "ymin": 0.4,
+         "xmax": 0.6, "ymax": 0.6},
+        {"label": 2, "confidence": 0.4, "xmin": 0.1, "ymin": 0.1,
+         "xmax": 0.3, "ymax": 0.3},
+        {"label": 15, "confidence": 0.8, "xmin": 0.0, "ymin": 0.0,
+         "xmax": 0.2, "ymax": 0.4},
+    ], depth, [400, 0, 320], 71.0, 0.5)
+    assert [d["label"] for d in dets] == ["person", "cat"]
+    assert dets[0]["distance_m"] == 2.0
+    assert dets[0]["bearing_deg"] == 0.0
+    assert dets[0]["confidence"] == 0.9
+
+
+def test_find_yolo_blob_searches_known_paths(tmp_path):
+    import base.oak_node as oak_node
+    blob = tmp_path / "yolov8n.blob"
+    blob.write_bytes(b"x")
+    assert oak_node.find_yolo_blob(str(blob)) == str(blob)
+    assert oak_node.find_yolo_blob("/nonexistent/x.blob") is None or \
+        oak_node.find_yolo_blob("/nonexistent/x.blob") == \
+        oak_node.find_yolo_blob("")

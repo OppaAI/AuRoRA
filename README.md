@@ -153,14 +153,22 @@ timeouts are `find_master_node` parameters (`stop_distance_m`,
 `approach_speed`, `max_search_rounds`, `lost_person_s`,
 `describe_timeout_s`, ...; defaults in `find_master_core.py`).
 
-Hardware-unverified: no person-detection publisher exists yet
-(YOLO `.blob` TODO on Jetson; oak_node color/depth/cliff live — until then feed
-`person_detection` by hand to test); Nav2/map not used by this
-mission (bearing steering only, no obstacle avoidance beyond the
-safety gate); reasoner endpoint (`REASONER_ENDPOINT`) unset means
-fallback line; camera frame capture unwired, so today the VLM
-receives `frame: null` plus pan/tilt label unless something
-publishes `camera_frame`. Code + unit tests only so far.
+Autonomous is on by default once started: after `max_search_rounds`
+of searching with no person, the mission enters WANDER instead of
+giving up — look around, creep forward, turn, repeat — and
+approaches immediately when a person reappears. WANDER never
+drives forward into a cliff or a < 0.5 m obstacle (checked from
+`/oak/cliff` + `nearest_obstacle_m`); the safety gate still vetoes
+everything downstream. Start/stop from the WebUI `/drive`
+Autonomous card (`/api/autonomous`) or by hand with the
+`find_master` topic above.
+
+Hardware-unverified: Nav2/map not used by this mission (bearing
+steering only, no obstacle avoidance beyond the safety gate);
+reasoner endpoint (`REASONER_ENDPOINT`) unset means fallback
+line. YOLO person/box decoding was verified on the OAK-D Lite
+2026-12-19 (bus test image -> person 0.87 / bus 0.82, live robot
+frame -> `{"detections": []}` in an empty room).
 
 ## LiDAR (D500, own driver)
 
@@ -247,8 +255,26 @@ ros2 topic echo /oak/status
 ros2 topic echo /oak/cliff
 ```
 
-YOLO `.blob` person detection is still TODO (not in oak_node yet);
-`person_detection` remains unfed until that lands.
+YOLO is live on the VPU: `oak_node` runs the yolov8n blob
+(416x416 @ 5 fps) and publishes `/person_detection` as
+`{"detections": [{label, confidence, bearing_deg, distance_m,
+xmin..ymax}]}` (COCO labels, sorted by confidence). `distance_m`
+is the median stereo depth inside the bbox centre, `bearing_deg`
+comes from the color-camera intrinsics (positive = left).
+`/oak/color/image_raw` carries red person / green other boxes at
+640x400, which is also the WebUI video feed — that is what the
+robot sees. Blob discovery: `yolo_blob` param (`config/oak.yaml`),
+`$YOLO_BLOB`, then `~/AGi-dev/eric/models/yolov8n_openvino_2022.1_
+4shave.blob` / `~/AuRoRA/models/...`; missing blob = color+depth
+only, never a crash. `safety_node` gates forward motion on
+`/oak/cliff` (cliff thresholds in `oak.yaml` are still untuned —
+watch for false stops on your floor).
+
+Why not SpatialDetectionNetwork: on-device spatial detection +
+stereo @ 15 fps reproducibly crashes the OAK-D Lite (SIPP OOM /
+heap corruption). The working combo is plain NeuralNetwork +
+DetectionParser with `runOnHost=True`, median filter off, verified
+live 2026-12-19.
 
 ## Status
 
@@ -340,13 +366,24 @@ Anyone on the LAN can drive the robot from it.
   download `hwtest-report-<date>.md`. Bench step needs the
   wheels-off-ground confirm checkbox. One test at a time; Cancel
   sends stop + cancels find-master.
-- `/drive` — camera feed (MJPEG `/camera.mjpg?src=oak|pantilt`),
-  hold-to-drive pad + WASD/arrows, speed capped 0.4 m/s (teleop
-  turbo), pan-tilt pad + look-around, find-master start/cancel,
-  status (nearest obstacle, sensors fresh, pan/tilt, mission
-  state, speaking), chatbot: text -> reasoner chat mode
-  (`{action:"chat", reply}`, velocity rejected) -> reply shown and
-  spoken via `say`; ASR `heard_text` appears in the chat log live.
+- `/drive` — camera feed (MJPEG `/camera.mjpg?src=oak|pantilt`,
+  640x400 annotated OAK-D at ~5 fps, small and fast enough to see
+  what the robot sees), Autonomous card: Start/Stop autonomous
+  (`/api/autonomous`, drives the find-master mission incl. WANDER)
+  with live status + latest YOLO detections, hold-to-drive pad +
+  WASD/arrows, speed capped 0.4 m/s (teleop turbo), pan-tilt pad +
+  look-around, find-master start/cancel, status (nearest obstacle,
+  sensors fresh, pan/tilt, mission state, speaking), chatbot:
+  text -> reasoner chat mode (`{action:"chat", reply}`, velocity
+  rejected) -> reply shown and spoken via `say`; ASR `heard_text`
+  appears in the chat log live.
+
+Spoken narration (`narrate_node`, on by default, `narrate:=false`
+to opt out): every `speak_distance_m` (1.0 m) of travel the robot
+says what it sees — "I see person 2.2 meters to the right,
+obstacle ... ahead." — via `say`. Cliff / obstacle < 0.6 m warns
+immediately. Travel is integrated from `cmd_vel_safe`, so it
+needs no odometry.
 
 Safety: drive publishes `cmd_vel_raw` ONLY, safety gate vetoes;
 deadman heartbeat — release button/key or browser disconnect
@@ -354,7 +391,7 @@ deadman heartbeat — release button/key or browser disconnect
 publishes `cmd_vel_safe` or ESP32/motor commands.
 
 Camera: subscribes Image + `<topic>/compressed` on params
-`oak_image_topic` (default `/oakd/image`) and
+`oak_image_topic` (default `/oak/color/image_raw`, oak_node) and
 `pantilt_image_topic` (default `/pantilt/image`); JPEG via PIL
 (rgb8/bgr8/mono8/rgba8/bgra8), placeholder frame when no camera.
 Latest frame is published base64 on `camera_frame` at 1 Hz, so

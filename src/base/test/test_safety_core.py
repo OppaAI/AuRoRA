@@ -28,6 +28,15 @@ def test_stale_sensor_stops():
 def test_missing_sensor_stops():
     assert gate(Velocity(0.3, 0.5), None, 0.0) == Velocity(0.0, 0.0)
 
+
+def test_cliff_blocks_forward_but_allows_turn_and_reverse():
+    out = gate(Velocity(0.3, 0.5), 2.0, 0.1, cliff=True)
+    assert out.linear_x == 0.0 and out.angular_z == 0.5
+    assert gate(Velocity(-0.2, 0.0), 2.0, 0.1,
+                cliff=True).linear_x == -0.2
+    assert gate(Velocity(0.3, 0.0), 2.0, 0.1,
+                cliff=False).linear_x == 0.3
+
 import math
 from base.safety_core import nearest_in_front_arc
 

@@ -2,7 +2,7 @@
 reasoner, find-master mission, ASR.
 
 speech:=false / pantilt:=false / reasoner:=false /
-find_master:=false / asr:=false / webui:=false /
+find_master:=false / asr:=false / webui:=false / narrate:=false /
 display:=false / camera:=false / oak:=false / lidar:=false /
 embedl:=false to opt out.
 Nav2/SLAM roadmap step 3-4.
@@ -45,6 +45,7 @@ def generate_launch_description():
         DeclareLaunchArgument("find_master", default_value="true"),
         DeclareLaunchArgument("asr", default_value="true"),
         DeclareLaunchArgument("webui", default_value="true"),
+        DeclareLaunchArgument("narrate", default_value="true"),
         DeclareLaunchArgument("display", default_value="true"),
         DeclareLaunchArgument("camera", default_value="true"),
         DeclareLaunchArgument("oak", default_value="true"),
@@ -71,6 +72,9 @@ def generate_launch_description():
         Node(package="base", executable="find_master_node",
              name="find_master_node",
              condition=IfCondition(LaunchConfiguration("find_master"))),
+        Node(package="base", executable="narrate_node",
+             name="narrate_node",
+             condition=IfCondition(LaunchConfiguration("narrate"))),
         Node(package="base", executable="asr_node",
              name="asr_node",
              condition=IfCondition(LaunchConfiguration("asr"))),

@@ -90,7 +90,7 @@ def test_approach_timeout_returns_to_search():
 
 def test_search_rotates_between_rounds_then_gives_up():
     m = machine(search_sweep_s=10.0, search_rotate_s=3.0,
-                max_search_rounds=2)
+                max_search_rounds=2, wander_enabled=False)
     m.start(0.0)
     acts = m.tick(10.0)               # sweep done -> rotate base
     vel = [a for a in acts if a["type"] == "velocity"][0]
@@ -146,6 +146,39 @@ def test_describe_no_endpoint_reply_says_fallback():
          "reason": "reasoner endpoint not configured"}, 3.0)
     assert DESCRIBE_FALLBACK in [a["text"] for a in acts
                                  if a["type"] == "say"]
+
+
+def test_wander_after_search_then_approach_on_person():
+    m = machine(search_sweep_s=1.0, search_rotate_s=1.0,
+                max_search_rounds=1, wander_look_s=2.0,
+                wander_drive_s=2.0, wander_turn_s=1.0)
+    m.start(0.0)
+    m.tick(1.0)               # sweep -> rotate
+    acts = m.tick(2.0)        # rounds done -> WANDER, look around
+    assert m.state == "WANDER" and "look_around" in types(acts)
+    assert m.tick(3.0) == []  # still looking
+    acts = m.tick(4.0)        # look done -> creep forward
+    vel = [a for a in acts if a["type"] == "velocity"][0]
+    assert vel["linear_x"] == m.p.wander_speed
+    m.on_detection(person(bearing=5.0, distance=3.0), 4.5)
+    assert m.state == "APPROACH"
+
+
+def test_wander_never_drives_into_a_cliff():
+    m = machine(search_sweep_s=1.0, search_rotate_s=1.0,
+                max_search_rounds=1, wander_look_s=1.0,
+                wander_drive_s=5.0, wander_turn_s=1.0)
+    m.start(0.0)
+    m.tick(1.0)
+    m.tick(2.0)               # WANDER look
+    m.on_cliff(True)
+    acts = m.tick(3.0)        # look done but cliff: no forward
+    vel = [a for a in acts if a["type"] == "velocity"][0]
+    assert vel["linear_x"] == 0.0
+    m.on_cliff(False)
+    acts = m.tick(4.0)        # still in drive phase, now clear
+    vel = [a for a in acts if a["type"] == "velocity"][0]
+    assert vel["linear_x"] == m.p.wander_speed
 
 
 def test_cancel_stops_and_zeroes_velocity():

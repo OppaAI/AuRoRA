@@ -40,7 +40,7 @@ def test_test_runner_bench_confirm_and_report():
     assert t.record("mic", "bogus") is not None
     assert t.summary()["pass"] == 1
     assert "Motors bench" in t.render_report()
-    assert len(t.steps()) == 12
+    assert len(t.steps()) == 13
 
 
 def test_chat_log_and_context_no_velocity():
@@ -78,6 +78,29 @@ def test_webui_actions_publish_safe_topics_only():
     assert sent[-1] == ("cmd_vel_raw", (0.0, 0.0))
 
 
+def test_autonomous_start_stop_and_detections_status():
+    sent = []
+    ui = WebUi(publish=lambda t, v: sent.append((t, v)))
+    assert ui.status_json()["autonomous"] is False
+    assert ui.autonomous({"on": True}) == {"autonomous": True}
+    assert ("find_master", True) in sent
+    assert ui.status_json()["autonomous"] is True
+    out = ui.autonomous({"on": False})
+    assert out == {"autonomous": False}
+    assert sent[-2:] == [("find_master", False),
+                         ("cmd_vel_raw", (0.0, 0.0))]
+    ui.on_person(json.dumps({"detections": [
+        {"label": "person", "confidence": 0.88,
+         "distance_m": 2.0, "bearing_deg": -15.0}]}))
+    dets = ui.status_json()["detections"]
+    assert dets == [{"label": "person", "confidence": 0.88,
+                     "distance_m": 2.0, "bearing_deg": -15.0}]
+    ui.on_status("find_master_state", "WANDER")
+    assert ui.status_json()["autonomous"] is True
+    ui.on_status("find_master_state", "IDLE")
+    assert ui.status_json()["autonomous"] is False
+
+
 def test_routes_and_pages_offline():
     assert route("/") == "index" and route("/tests") == "tests"
     assert route("/drive") == "drive"
@@ -85,10 +108,12 @@ def test_routes_and_pages_offline():
     assert route("/face.mjpg") == "face_mjpg"
     assert route("/face.jpg") == "face_jpg"
     assert route("/camera.mjpg?src=oak") == "camera"
+    assert route("/api/autonomous") == "autonomous"
     assert route("/nope") is None
     for page in PAGES.values():
         assert "http://" not in page and "https://" not in page
     assert "camera.mjpg" in PAGES["drive"]
+    assert "/api/autonomous" in PAGES["drive"]
     assert "/face.jpg" in PAGES["face"]
     assert "/face" in PAGES["index"]
 

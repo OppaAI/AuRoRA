@@ -1,7 +1,12 @@
 # ROS 2 params file for oak_node (passed via launch parameters=).
 # DepthAI v3 (pip depthai in ~/AuRoRA/.venv on the Jetson).
-# Cliff thresholds are UNTUNED: /oak/cliff is publish-only, safety
-# does not gate on it yet. Tune on the real floor/stair edge first.
+# Cliff thresholds are UNTUNED yet safety gates forward motion on
+# /oak/cliff; tune on the real floor/stair edge and watch for
+# false stops before trusting it.
+# YOLO (yolov8n blob, on VPU): yolo_blob "" auto-finds the ERIC
+# blob at ~/AGi-dev/eric/models (see oak_node). Median filter is
+# off and the DetectionParser runs host-side — on-device spatial
+# detection crashes the OAK-D Lite SIPP pool, bench-verified.
 oak_node:
   ros__parameters:
     color_width: 640
@@ -14,3 +19,10 @@ oak_node:
     stale_s: 3.0        # no frames this long -> reconnect
     cliff_far_mm: 1500  # lower-band median beyond this = drop
     cliff_min_valid_frac: 0.25
+    yolo_enabled: true
+    yolo_blob: ""       # "" = auto (ERIC blob / ~/AuRoRA/models)
+    yolo_size: 416
+    yolo_fps: 5.0
+    yolo_confidence: 0.5
+    draw_detections: true  # boxes on the color feed (WebUI video)
+    hfov_deg: 71.0      # fallback bearing when intrinsics missing

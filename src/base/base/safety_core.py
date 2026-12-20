@@ -18,8 +18,15 @@ class Velocity:
 
 
 def gate(cmd: Velocity, nearest_m: float | None,
-         sensor_age_s: float) -> Velocity:
-    """Return the velocity allowed through the safety gate."""
+         sensor_age_s: float, cliff=False) -> Velocity:
+    """Return the velocity allowed through the safety gate.
+
+    cliff=True (a drop/stair edge from oak_node) blocks forward
+    motion like a hard obstacle stop, but turning and reverse are
+    still allowed so the robot can back away.
+    """
+    if cliff:
+        return Velocity(min(cmd.linear_x, 0.0), cmd.angular_z)
     if nearest_m is None or sensor_age_s > MAX_SENSOR_AGE_S:
         return Velocity(0.0, 0.0)
     if nearest_m < STOP_M:

@@ -219,7 +219,8 @@ class FaceTracker:
             self.status.uptime_s = now - self.started
             img = render_face(self.status, width=280, height=240,
                               now=self.status.uptime_s,
-                              mouth_open=self.mouth_open(now))
+                              mouth_open=self.mouth_open(now),
+                              y_offset=30)
         if scale and scale != 1:
             img = img.resize((280 * scale, 240 * scale),
                              Image.LANCZOS)

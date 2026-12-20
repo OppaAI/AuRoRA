@@ -125,6 +125,7 @@ class FaceTracker:
         self._rms_at = 0.0
         self._mouth = 0.0
         self._last_tick = 0.0
+        self._obstacle_at = None   # last nearest_obstacle_m time
         self._lock = threading.Lock()
 
     # --- inbound state (topic callbacks in webui_node) ---
@@ -132,8 +133,12 @@ class FaceTracker:
         with self._lock:
             if key == "nearest_obstacle_m":
                 self.status.obstacle_m = value
+                self._obstacle_at = self.clock()
             elif key == "sensors_fresh":
                 self.status.sensors_fresh = bool(value)
+                # Stale scan: sensors_node keeps republishing the
+                # last nearest value; don't let it hold ALERT.
+                self.status.obstacle_stale = not bool(value)
             elif key == "pantilt":
                 self.status.pan_deg = value.get("pan")
                 self.status.tilt_deg = value.get("tilt")
@@ -171,9 +176,18 @@ class FaceTracker:
             self.status.moving = (abs(linear) > 0.01
                                   or abs(angular) > 0.01)
 
+    def _expire_obstacle(self, now):
+        # Obstacle topic stopped entirely -> reading expires.
+        if (self._obstacle_at is not None
+                and now - self._obstacle_at > 2.0):
+            self.status.obstacle_m = None
+            self._obstacle_at = None
+
     def state_label(self):
         with self._lock:
-            self.status.uptime_s = self.clock() - self.started
+            now = self.clock()
+            self._expire_obstacle(now)
+            self.status.uptime_s = now - self.started
             return self.status.state()[0]
 
     def mouth_open(self, now=None):
@@ -201,6 +215,7 @@ class FaceTracker:
             return None
         with self._lock:
             now = self.clock()
+            self._expire_obstacle(now)
             self.status.uptime_s = now - self.started
             img = render_face(self.status, width=280, height=240,
                               now=self.status.uptime_s,

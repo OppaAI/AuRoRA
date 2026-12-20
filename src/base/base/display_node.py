@@ -101,6 +101,8 @@ class DisplayNode(Node):
 
     def _on_sensors(self, msg):
         self.status.sensors_fresh = bool(msg.data)
+        # Stale scan republishes last nearest; untrust it for ALERT.
+        self.status.obstacle_stale = not bool(msg.data)
 
     def _on_pantilt(self, msg):
         self.status.pan_deg = float(msg.x)

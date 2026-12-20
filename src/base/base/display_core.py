@@ -43,6 +43,7 @@ class RobotStatus:
 
     obstacle_m: float | None = None
     sensors_fresh: bool = False
+    obstacle_stale: bool = False   # sensors stale -> obstacle untrusted
     pan_deg: float | None = None
     tilt_deg: float | None = None
     mission_state: str = "unknown"
@@ -59,7 +60,11 @@ class RobotStatus:
 
     @property
     def obstacle_close(self) -> bool:
+        # A stale obstacle reading must not hold ALERT forever:
+        # sensors_node republishes the last nearest value even
+        # when /scan goes stale (sensors_fresh=False).
         return (self.obstacle_m is not None
+                and not self.obstacle_stale
                 and self.obstacle_m < ALERT_DISTANCE_M)
 
     def state(self) -> tuple[str, tuple[int, int, int]]:
@@ -295,6 +300,10 @@ def _render_core_face(status: RobotStatus, width: int = WIDTH,
         cy += int(3 * math.sin(now * 8.0))       # happy bounce
     elif label == "SPEAKING":
         cy += int(2 * math.sin(now * 7.0))
+    elif label == "ALERT":
+        cy += int(3 * math.sin(now * 5.0))       # alert bounce
+    elif label == "ERROR":
+        cx += int(3 * math.sin(now * 9.0))       # error shake
     gap = max(34, width // 6)                    # eyes close together
     eye_w, eye_h = max(26, width // 8), max(44, height // 4)
     blink = (now % 3.4) < 0.14
@@ -323,9 +332,9 @@ def _render_core_face(status: RobotStatus, width: int = WIDTH,
                      fill=(255, 230, 150))
         draw.ellipse([mx - 3, myy - 13, mx + 13, myy + 7], fill=FACE_BG)
     elif label == "ERROR":
-        for sign in (-1, 1):                     # red X X
+        for sign in (-1, 1):                     # red X X, pulsing
             ex = cx + sign * gap
-            r = eye_w // 2
+            r = eye_w // 2 + int(2 * math.sin(now * 9.0))
             draw.line([ex - r, cy - r, ex + r, cy + r],
                       fill=FACE_BAD, width=8)
             draw.line([ex - r, cy + r, ex + r, cy - r],
@@ -339,16 +348,23 @@ def _render_core_face(status: RobotStatus, width: int = WIDTH,
         draw.ellipse([qx - 2, qy + 10, qx + 2, qy + 14],
                      fill=FACE_ACCENT)
     elif label == "ALERT":
-        for sign in (-1, 1):                     # wide eyes + brows + !
+        # Wide eyes + brows + !, animated: blink squash, brow bob,
+        # ! pulse (core ALERT ignored `now` -> identical every frame,
+        # the static WebUI/LCD face while an obstacle stayed close).
+        brow = int(2 * math.sin(now * 6.0))
+        pulse = int(3 * abs(math.sin(now * 6.0)))
+        for sign in (-1, 1):
             ex = cx + sign * gap
-            _pill_eye(draw, ex, cy, eye_w + 8, eye_h + 14)
-            draw.line([ex - eye_w // 2, cy - eye_h // 2 - 16,
-                       ex + eye_w // 2, cy - eye_h // 2 - 22],
+            _pill_eye(draw, ex, cy, eye_w + 8,
+                      6 if blink else eye_h + 14)
+            draw.line([ex - eye_w // 2, cy - eye_h // 2 - 16 + brow,
+                       ex + eye_w // 2, cy - eye_h // 2 - 22 + brow],
                       fill=FACE_BAD, width=5)
             ix = cx + sign * (gap + eye_w + 6)
-            draw.line([ix, cy - 18, ix, cy + 4], fill=FACE_BAD, width=5)
-            draw.ellipse([ix - 3, cy + 10, ix + 3, cy + 16],
-                         fill=FACE_BAD)
+            draw.line([ix, cy - 18 - pulse, ix, cy + 4],
+                      fill=FACE_BAD, width=5)
+            draw.ellipse([ix - 3, cy + 10 + pulse,
+                          ix + 3, cy + 16 + pulse], fill=FACE_BAD)
     else:
         # IDLE / MOVING / SPEAKING / THINKING / mission: pill eyes,
         # gaze drift (thinking looks up-right), blink squashes height.

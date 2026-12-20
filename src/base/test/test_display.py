@@ -24,6 +24,23 @@ def test_close_obstacle_is_alert():
     assert RobotStatus(obstacle_m=2.0).state()[0] == "IDLE"
 
 
+def test_stale_obstacle_is_not_alert():
+    status = RobotStatus(obstacle_m=0.2, obstacle_stale=True)
+    assert status.state()[0] == "IDLE"
+
+
+def test_alert_error_faces_animate():
+    # Core ALERT/ERROR ignored `now`: identical frame every render
+    # (static face while an obstacle stayed close).
+    pytest.importorskip("PIL")
+    for status in (RobotStatus(obstacle_m=0.2),
+                   RobotStatus(error="boom")):
+        frames = {render_face(status, width=280, height=240,
+                              now=t).tobytes()
+                  for t in (0.0, 0.3, 0.6, 1.0)}
+        assert len(frames) >= 3, status.state()
+
+
 def test_busy_states():
     assert RobotStatus(moving=True).state()[0] == "MOVING"
     assert RobotStatus(speaking=True).state()[0] == "SPEAKING"

@@ -153,3 +153,27 @@ def test_face_frames_change_over_time():
         assert jpeg[:2] == b"\xff\xd8"
         frames.add(jpeg)
     assert len(frames) >= 3
+
+
+def test_face_alert_animates_and_stale_obstacle_clears():
+    now = [100.0]
+    face = FaceTracker(clock=lambda: now[0])
+    face.on_status("sensors_fresh", True)
+    face.on_status("nearest_obstacle_m", 0.3)
+    assert face.state_label() == "ALERT"
+    frames = set()
+    for dt in (0.0, 0.3, 0.6, 1.0):
+        now[0] = 100.0 + dt
+        face.on_status("nearest_obstacle_m", 0.3)
+        frames.add(face.render_jpeg())
+    assert len(frames) >= 3          # ALERT face moves, not static
+    # Stale scan: republished nearest must not hold ALERT.
+    face.on_status("sensors_fresh", False)
+    face.on_status("nearest_obstacle_m", 0.3)
+    assert face.state_label() != "ALERT"
+    # Fresh again -> ALERT returns; topic stops -> expires.
+    face.on_status("sensors_fresh", True)
+    face.on_status("nearest_obstacle_m", 0.3)
+    assert face.state_label() == "ALERT"
+    now[0] += 3.0
+    assert face.state_label() != "ALERT"

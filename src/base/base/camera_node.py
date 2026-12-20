@@ -1,6 +1,6 @@
-"""camera_node: USB camera -> /oakd/image/compressed (JPEG).
+"""camera_node: USB pan-tilt camera -> /pantilt/image/compressed (JPEG).
 
-The robot's USB camera (Xitech, /dev/video0) outputs MJPEG.  This node
+The robot's USB pan-tilt camera (Xitech, /dev/video0) outputs MJPEG.  This node
 decodes it with GStreamer, normalises to a fixed RGB size, re-encodes
 JPEG and publishes sensor_msgs/CompressedImage.  The WebUI shows it on
 the camera page and republishes base64 JPEG on /camera_frame (1 Hz),
@@ -29,7 +29,7 @@ class CameraNode(Node):
         self.declare_parameter("width", 640)
         self.declare_parameter("height", 480)
         self.declare_parameter("fps", 5.0)
-        self.declare_parameter("topic", "/oakd/image/compressed")
+        self.declare_parameter("topic", "/pantilt/image/compressed")
         self.declare_parameter("jpeg_quality", 80)
         self.declare_parameter("frame_id", "oakd")
 

@@ -14,6 +14,47 @@ from .speech_core import FISH_URL, clean_text, fish_headers, fish_payload, speak
 
 log = logging.getLogger("aurora.speech")
 
+_PIPER_BIN_CANDIDATES = (
+    "~/.local/bin/piper",
+    "~/AuRoRA/.venv/bin/piper",
+    "~/AGi-dev/eric/.venv/bin/piper",
+)
+_PIPER_MODEL_CANDIDATES = (
+    "~/voices/en_US-lessac-medium.onnx",
+    "~/voices/*.onnx",
+    "~/models/*.onnx",
+    "~/.agi/voices/*.onnx",
+)
+
+
+def find_piper_bin():
+    """Piper binary: $PIPER_BIN, PATH, then known venv/locations."""
+    env = (os.environ.get("PIPER_BIN") or "").strip()
+    if env:
+        if shutil.which(env) or os.path.isfile(env):
+            return env
+    found = shutil.which("piper")
+    if found:
+        return found
+    for raw in _PIPER_BIN_CANDIDATES:
+        path = os.path.expanduser(raw)
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def find_piper_model():
+    """Piper voice: $PIPER_MODEL, then known Jetson locations."""
+    import glob as _glob
+    env = (os.environ.get("PIPER_MODEL") or "").strip()
+    if env and os.path.isfile(os.path.expanduser(env)):
+        return os.path.expanduser(env)
+    for raw in _PIPER_MODEL_CANDIDATES:
+        for path in sorted(_glob.glob(os.path.expanduser(raw))):
+            if os.path.isfile(path):
+                return path
+    return None
+
 
 def _play_wav(path):
     player = os.environ.get("AUDIO_PLAYER", "aplay")
@@ -56,10 +97,10 @@ def fish_say(text, opener=None):
 
 def _synthesize_piper(text):
     """Piper TTS -> wav path (caller plays + deletes), or None."""
-    piper = os.environ.get("PIPER_BIN", "piper")
-    model = os.environ.get("PIPER_MODEL", "")
-    if not shutil.which(piper) or not model:
-        log.warning("piper unavailable (bin=%s model set=%s)", piper, bool(model))
+    piper = find_piper_bin()
+    model = find_piper_model()
+    if not piper or not model:
+        log.warning("piper unavailable (bin=%s model=%s)", piper, model)
         return None
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
         path = f.name
@@ -150,7 +191,7 @@ class Speaker:
             try:
                 used = speak(text, os.environ, self.fish_fn, self.piper_fn,
                              piper_available=bool(
-                                 shutil.which(os.environ.get("PIPER_BIN", "piper"))))
+                                 find_piper_bin() and find_piper_model()))
                 if used is None:
                     log.warning("no speech backend could say: %s", text[:60])
             except Exception:
@@ -231,7 +272,9 @@ if rclpy:
             self.create_subscription(String, "say", self.on_say, 10)
             fish = "set" if os.environ.get("FISH_API_KEY") else \
                 "not set, piper only"
-            self.get_logger().info(f"speech ready (fish key {fish})")
+            self.get_logger().info(
+                f"speech ready (fish key {fish}, piper bin="
+                f"{find_piper_bin()}, model={find_piper_model()})")
 
         def on_say(self, msg):
             self.speaker.say(msg.data)

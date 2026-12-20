@@ -252,6 +252,15 @@ FACE_ACCENT = (120, 220, 255)
 # 240px-tall landscape frame.  Tunable live via display.yaml
 # `face_y_offset`; this is the code default.
 FACE_Y_OFFSET = 18
+# Blink held long enough to see at the WebUI 5fps poll (200ms/frame)
+# and LCD 3Hz refresh: 0.34s closed guarantees at least one sampled
+# frame, usually two.  The old 0.14s blink fell between polls.
+BLINK_PERIOD = 3.2
+BLINK_CLOSED = 0.34
+
+
+def is_blinking(now: float) -> bool:
+    return (now % BLINK_PERIOD) < BLINK_CLOSED
 
 
 def mouth_open_height(level: float) -> float:
@@ -306,7 +315,7 @@ def _render_core_face(status: RobotStatus, width: int = WIDTH,
         cx += int(3 * math.sin(now * 9.0))       # error shake
     gap = max(34, width // 6)                    # eyes close together
     eye_w, eye_h = max(26, width // 8), max(44, height // 4)
-    blink = (now % 3.4) < 0.14
+    blink = is_blinking(now)
     my = cy + height // 4                        # mouth centre y
 
     # faint helmet arc over the top
@@ -318,8 +327,15 @@ def _render_core_face(status: RobotStatus, width: int = WIDTH,
 
     # --- eyes, per emotion ---
     if label == "EXCITED":
-        _arc_eye(draw, cx - gap, cy, eye_w + 14, happy=True)
-        _arc_eye(draw, cx + gap, cy, eye_w + 14, happy=True)
+        if blink:                                # eyelid lines
+            for sign in (-1, 1):
+                ex = cx + sign * gap
+                draw.line([ex - eye_w // 2 - 4, cy,
+                           ex + eye_w // 2 + 4, cy],
+                          fill=FACE_EYE, width=7)
+        else:
+            _arc_eye(draw, cx - gap, cy, eye_w + 14, happy=True)
+            _arc_eye(draw, cx + gap, cy, eye_w + 14, happy=True)
         for sx, sy in ((-1, -1), (1, -1)):       # sparkles
             px, py = cx + sx * (gap + eye_w), cy - eye_h // 2
             draw.line([px - 6, py, px + 6, py], fill=FACE_ACCENT, width=3)
@@ -335,13 +351,18 @@ def _render_core_face(status: RobotStatus, width: int = WIDTH,
         for sign in (-1, 1):                     # red X X, pulsing
             ex = cx + sign * gap
             r = eye_w // 2 + int(2 * math.sin(now * 9.0))
-            draw.line([ex - r, cy - r, ex + r, cy + r],
-                      fill=FACE_BAD, width=8)
-            draw.line([ex - r, cy + r, ex + r, cy - r],
-                      fill=FACE_BAD, width=8)
+            if blink:                            # eyelid line
+                draw.line([ex - r - 4, cy, ex + r + 4, cy],
+                          fill=FACE_BAD, width=8)
+            else:
+                draw.line([ex - r, cy - r, ex + r, cy + r],
+                          fill=FACE_BAD, width=8)
+                draw.line([ex - r, cy + r, ex + r, cy - r],
+                          fill=FACE_BAD, width=8)
     elif label == "CONFUSED":
-        _pill_eye(draw, cx - gap, cy - 6, eye_w, eye_h)
-        _pill_eye(draw, cx + gap, cy + 8, eye_w, eye_h * 2 // 3)
+        _pill_eye(draw, cx - gap, cy - 6, eye_w, 5 if blink else eye_h)
+        _pill_eye(draw, cx + gap, cy + 8, eye_w,
+                  5 if blink else eye_h * 2 // 3)
         qx, qy = cx + gap + eye_w, cy - eye_h // 2
         draw.arc([qx - 8, qy - 10, qx + 8, qy + 6], 270, 90,
                  fill=FACE_ACCENT, width=4)
@@ -356,7 +377,7 @@ def _render_core_face(status: RobotStatus, width: int = WIDTH,
         for sign in (-1, 1):
             ex = cx + sign * gap
             _pill_eye(draw, ex, cy, eye_w + 8,
-                      6 if blink else eye_h + 14)
+                      5 if blink else eye_h + 14)
             draw.line([ex - eye_w // 2, cy - eye_h // 2 - 16 + brow,
                        ex + eye_w // 2, cy - eye_h // 2 - 22 + brow],
                       fill=FACE_BAD, width=5)
@@ -378,7 +399,7 @@ def _render_core_face(status: RobotStatus, width: int = WIDTH,
         else:
             gx = int(6 * math.sin(now * 0.7))
             gy = int(4 * math.sin(now * 0.5))
-        h = 6 if blink else eye_h
+        h = 5 if blink else eye_h
         _pill_eye(draw, cx - gap + gx, cy + gy, eye_w, h)
         _pill_eye(draw, cx + gap + gx, cy + gy, eye_w, h)
         if label == "THINKING":                  # thought bubbles

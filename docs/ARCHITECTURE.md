@@ -35,3 +35,9 @@ Live data paths (implemented 2026-12-19):
   forward, allows turn/reverse).
 - narrate_node: /person_detection + /cmd_vel_safe travel ->
   /say every 1 m ("I see person ..."), hazards warn immediately.
+- motor_bridge: sole /dev/ttyTHS1 owner; reads ESP32 T=1001 wheel
+  feedback -> /odom + odom->base_link TF. Static TFs publish
+  base_link->lidar_link and base_link->oak_link. SLAM/Nav2 consume
+  /odom + /scan + TF when slam:=true / nav2:=true; defaults stay
+  off until ros-jazzy-slam-toolbox and ros-jazzy-nav2-bringup are
+  installed (sudo).

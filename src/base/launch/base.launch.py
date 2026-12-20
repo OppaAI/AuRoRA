@@ -5,7 +5,9 @@ speech:=false / pantilt:=false / reasoner:=false /
 find_master:=false / asr:=false / webui:=false / narrate:=false /
 display:=false / camera:=false / oak:=false / lidar:=false /
 embedl:=false to opt out.
-Nav2/SLAM roadmap step 3-4.
+slam:=true / nav2:=true start SLAM Toolbox / Nav2 bringup (default
+false until ros-jazzy-slam-toolbox + ros-jazzy-nav2-bringup are
+installed).
 
 Notes:
 - lidar:=true starts lidar_node, the own D500 (STL-19P/LD19
@@ -25,9 +27,11 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch_ros.substitutions import FindPackageShare
 from launch_ros.actions import Node
 
 
@@ -38,6 +42,9 @@ def generate_launch_description():
     camera = os.path.join(share, "config", "camera.yaml")
     oak = os.path.join(share, "config", "oak.yaml")
     lidar = os.path.join(share, "config", "lidar.yaml")
+    motor = os.path.join(share, "config", "motor.yaml")
+    slam = os.path.join(share, "config", "slam_params.yaml")
+    nav2 = os.path.join(share, "config", "nav2_params.yaml")
     return LaunchDescription([
         DeclareLaunchArgument("speech", default_value="true"),
         DeclareLaunchArgument("pantilt", default_value="true"),
@@ -50,6 +57,8 @@ def generate_launch_description():
         DeclareLaunchArgument("camera", default_value="true"),
         DeclareLaunchArgument("oak", default_value="true"),
         DeclareLaunchArgument("lidar", default_value="true"),
+        DeclareLaunchArgument("slam", default_value="false"),
+        DeclareLaunchArgument("nav2", default_value="false"),
         DeclareLaunchArgument("embedl", default_value="true"),
         Node(package="base", executable="embedl_autostart",
              name="embedl_autostart",
@@ -57,7 +66,13 @@ def generate_launch_description():
         Node(package="base", executable="safety_node",
              name="safety_node"),
         Node(package="base", executable="motor_bridge",
-             name="motor_bridge"),
+             name="motor_bridge", parameters=[motor]),
+        Node(package="tf2_ros", executable="static_transform_publisher",
+             name="base_to_lidar", arguments=[
+                 "0", "0", "0", "0", "0", "0", "base_link", "lidar_link"]),
+        Node(package="tf2_ros", executable="static_transform_publisher",
+             name="base_to_oak", arguments=[
+                 "0", "0", "0", "0", "0", "0", "base_link", "oak_link"]),
         Node(package="base", executable="sensors_node",
              name="sensors_node", parameters=[sensors]),
         Node(package="base", executable="speech_node",
@@ -93,4 +108,24 @@ def generate_launch_description():
         Node(package="base", executable="lidar_node",
              name="lidar_node", parameters=[lidar],
              condition=IfCondition(LaunchConfiguration("lidar"))),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                PathJoinSubstitution([
+                    FindPackageShare("slam_toolbox"), "launch",
+                    "online_async_launch.py"])]),
+            launch_arguments={
+                "slam_params_file": slam,
+                "use_sim_time": "false",
+            }.items(),
+            condition=IfCondition(LaunchConfiguration("slam"))),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                PathJoinSubstitution([
+                    FindPackageShare("nav2_bringup"), "launch",
+                    "navigation_launch.py"])]),
+            launch_arguments={
+                "params_file": nav2,
+                "use_sim_time": "false",
+            }.items(),
+            condition=IfCondition(LaunchConfiguration("nav2"))),
     ])

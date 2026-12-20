@@ -1,0 +1,11 @@
+# ROS 2 params file for motor_bridge (passed via launch parameters=).
+# motor_bridge is the sole /dev/ttyTHS1 owner: it writes motor commands
+# and reads ESP32 T=1001 wheel feedback for /odom + odom->base_link TF.
+motor_bridge:
+  ros__parameters:
+    port: /dev/ttyTHS1
+    baud: 115200
+    wheel_base_m: 0.30   # track centre-to-centre, measure to tune
+    odom_sign: -1.0      # Waveshare UGV: negative speed = forward
+    odom_frame: odom
+    base_frame: base_link

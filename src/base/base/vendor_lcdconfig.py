@@ -89,19 +89,18 @@ class RaspberryPi:
         self._pwm.ChangeFrequency(freq)
            
     def module_init(self):
-        self.GPIO.setup(self.RST_PIN, self.GPIO.OUT)
-        self.GPIO.setup(self.DC_PIN, self.GPIO.OUT)
-        self.GPIO.setup(self.BL_PIN, self.GPIO.OUT)
-        # Init() now also runs periodically (self-heal); stop the
-        # previous PWM before recreating it on the same pin.
-        old_pwm = getattr(self, "_pwm", None)
-        if old_pwm is not None:
-            try:
-                old_pwm.stop()
-            except Exception:
-                pass
-        self._pwm=self.GPIO.PWM(self.BL_PIN,self.BL_freq)
-        self._pwm.start(100)
+        # Configure pins/PWM once, then reuse. Calling GPIO.setup(BL_PIN)
+        # while it is already a HARD_PWM channel makes Jetson.GPIO unexport
+        # the PWM and close duty_cycle, which raises OSError [Errno 29]
+        # (Illegal seek) -- every periodic Init() self-heal aborted there.
+        pwm = getattr(self, "_pwm", None)
+        if pwm is None:
+            self.GPIO.setup(self.RST_PIN, self.GPIO.OUT)
+            self.GPIO.setup(self.DC_PIN, self.GPIO.OUT)
+            self.GPIO.setup(self.BL_PIN, self.GPIO.OUT)
+            pwm = self.GPIO.PWM(self.BL_PIN, self.BL_freq)
+            self._pwm = pwm
+        pwm.start(100)
         if self.SPI!=None :
             self.SPI.max_speed_hz = self.SPEED        
             self.SPI.mode = 0b00     

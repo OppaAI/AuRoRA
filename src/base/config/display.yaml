@@ -4,7 +4,7 @@ display_node:
     # Waveshare 1.5in SPI panel: SPI0 CE0, DC=BCM25, RST=BCM27, BL=BCM12
     spi_bus: 0
     spi_device: 0
-    spi_freq: 5000000
+    spi_freq: 2000000
     dc_pin: 25
     rst_pin: 27
     bl_pin: 12

@@ -172,13 +172,25 @@ def test_wander_never_drives_into_a_cliff():
     m.tick(1.0)
     m.tick(2.0)               # WANDER look
     m.on_cliff(True)
-    acts = m.tick(3.0)        # look done but cliff: no forward
+    acts = m.tick(3.0)        # look done but cliff: turn, no forward
     vel = [a for a in acts if a["type"] == "velocity"][0]
-    assert vel["linear_x"] == 0.0
+    assert vel["linear_x"] == 0.0 and vel["angular_z"] == m.p.turn_speed
     m.on_cliff(False)
-    acts = m.tick(4.0)        # still in drive phase, now clear
+    acts = m.tick(3.5)        # still turning (escape), now clear
     vel = [a for a in acts if a["type"] == "velocity"][0]
-    assert vel["linear_x"] == m.p.wander_speed
+    assert vel["linear_x"] == 0.0 and vel["angular_z"] == m.p.turn_speed
+
+
+def test_approach_turns_instead_of_pushing_when_blocked():
+    m = machine(wander_hazard_m=0.5)
+    m.start(0.0)
+    m.on_detection(person(bearing=0.0, distance=3.0), 0.5)
+    m.on_nearest(0.3)
+    vel = [a for a in m.tick(0.6) if a["type"] == "velocity"][0]
+    assert vel["linear_x"] == 0.0 and vel["angular_z"] == m.p.turn_speed
+    m.on_nearest(2.0)
+    vel = [a for a in m.tick(0.7) if a["type"] == "velocity"][0]
+    assert vel["linear_x"] == m.p.approach_speed
 
 
 def test_cancel_stops_and_zeroes_velocity():

@@ -240,22 +240,34 @@ class FindMaster:
                           self.p.bearing_gain * bearing))
         facing = abs(det["bearing_deg"]) <= self.p.face_tolerance_deg
         linear = self.p.approach_speed if facing else 0.0
+        if linear > 0.0 and self._hazard():
+            # Blocked (wall/cliff ahead): turn in place instead of
+            # pushing against it; approach resumes when clear.
+            return [self._vel(0.0, self.p.turn_speed)]
         return [self._vel(linear, angular)]
 
     def _tick_wander(self, now):
         if now < self.phase_until:
             if self.phase == "drive":
                 if self._hazard():
-                    return [self._vel(0.0, 0.0)]
+                    # Blocked: turn around in place instead of
+                    # sitting still against the wall.
+                    self.phase = "turn"
+                    self.phase_until = now + self.p.wander_turn_s
+                    return [self._vel(0.0, self.p.turn_speed)]
                 return [self._vel(self.p.wander_speed, 0.0)]
-            if self.phase == "turn" and not self._hazard():
+            if self.phase == "turn":
+                # Turning is the escape from a blockage: keep
+                # rotating even while the hazard is still present.
                 return [self._vel(0.0, self.p.turn_speed)]
             return []
         if self.phase == "look":
             self.phase = "drive"
             self.phase_until = now + self.p.wander_drive_s
             if self._hazard():
-                return [self._vel(0.0, 0.0)]
+                self.phase = "turn"
+                self.phase_until = now + self.p.wander_turn_s
+                return [self._vel(0.0, self.p.turn_speed)]
             return [self._vel(self.p.wander_speed, 0.0)]
         if self.phase == "drive":
             self.phase = "turn"

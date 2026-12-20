@@ -24,7 +24,8 @@ def run(link, live=False, speed=0.10, seconds=1.0, sleep=time.sleep):
         if live:
             link.send(data)
     send(STOP_COMMAND)                      # e-stop first
-    for left, right in [(speed, 0), (0, speed), (speed, speed), (-speed, -speed)]:
+    # Raw ESP32 values: negative = forward on the Waveshare UGV.
+    for left, right in [(-speed, 0), (0, -speed), (-speed, -speed), (speed, speed)]:
         send(motor_command(left, right)); sleep(seconds); send(STOP_COMMAND)
     return sent
 

@@ -4,17 +4,19 @@ from base.motor_core import STOP_COMMAND, motor_command, track_speeds
 
 
 def test_straight():
-    assert track_speeds(0.3, 0.0) == (0.3, 0.3)
+    # Waveshare convention: negative raw speed = forward.
+    assert track_speeds(0.3, 0.0) == (-0.3, -0.3)
 
 
 def test_turn_in_place():
+    # CCW turn: left track backward (+), right track forward (-).
     left, right = track_speeds(0.0, 1.0)
-    assert left < 0 < right
+    assert left > 0 > right
 
 
 def test_speed_clamped():
     left, right = track_speeds(5.0, 0.0)
-    assert left == right == 0.50
+    assert left == right == -0.50
 
 
 def test_eric_json_format():

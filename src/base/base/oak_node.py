@@ -200,9 +200,12 @@ if rclpy:
                     dai.MedianFilter.MEDIAN_OFF)
                 stereo.setDepthAlign(dai.CameraBoardSocket.CAM_A)
                 stereo.setOutputSize(*self.depth_size)
+                # STRETCH (not the default CROP): the full sensor
+                # frame scaled to 640x400, so the WebUI feed shows
+                # the whole scene instead of a zoomed centre crop.
                 color_out = color.requestOutput(
                     self.color_size, type=dai.ImgFrame.Type.BGR888p,
-                    fps=self.fps)
+                    fps=self.fps, resizeMode=dai.ImgResizeMode.STRETCH)
                 left.requestOutput(self.depth_size, fps=self.fps).link(
                     stereo.left)
                 right.requestOutput(self.depth_size, fps=self.fps).link(
@@ -215,9 +218,12 @@ if rclpy:
                 self.yolo_q = None
                 if self.yolo_enabled and self.yolo_blob:
                     size = self.yolo_size
+                    # STRETCH to match the color frame mapping, so
+                    # normalized bbox coords line up with depth.
                     color_lo = color.requestOutput(
                         (size, size), type=dai.ImgFrame.Type.BGR888p,
-                        fps=self.yolo_fps)
+                        fps=self.yolo_fps,
+                        resizeMode=dai.ImgResizeMode.STRETCH)
                     nn = pipeline.create(dai.node.NeuralNetwork)
                     nn.setBlobPath(self.yolo_blob)
                     nn.setNumInferenceThreads(2)

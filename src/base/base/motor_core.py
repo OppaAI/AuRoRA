@@ -6,10 +6,18 @@ MAX_SPEED = 0.50  # m/s, ERIC fast
 
 def track_speeds(linear_x: float, angular_z: float,
                  track_width_m: float = 0.30) -> tuple[float, float]:
-    """TODO verify track width on hardware."""
+    """ROS (linear_x, angular_z) -> raw ESP32 track speeds.
+
+    Waveshare UGV convention (ERIC, bench-confirmed): NEGATIVE raw
+    speed = forward. So forward commands must be negated here;
+    sending positive values drives the robot backwards (that was
+    the "cannot drive forward" bug). Track width 0.30 m to tune.
+    """
     half = angular_z * track_width_m / 2.0
-    left = max(-MAX_SPEED, min(MAX_SPEED, linear_x - half))
-    right = max(-MAX_SPEED, min(MAX_SPEED, linear_x + half))
+    left = -(linear_x - half)
+    right = -(linear_x + half)
+    left = max(-MAX_SPEED, min(MAX_SPEED, left))
+    right = max(-MAX_SPEED, min(MAX_SPEED, right))
     return left, right
 
 

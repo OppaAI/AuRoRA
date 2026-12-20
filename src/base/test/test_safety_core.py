@@ -8,16 +8,16 @@ def test_clear_passes():
 
 
 def test_hard_stop_blocks_forward():
-    out = gate(Velocity(0.3, 0.5), 0.2, 0.1)
+    out = gate(Velocity(0.3, 0.5), 0.04, 0.1)
     assert out.linear_x == 0.0 and out.angular_z == 0.5
 
 
 def test_reverse_allowed_when_close():
-    assert gate(Velocity(-0.2, 0.0), 0.2, 0.1).linear_x == -0.2
+    assert gate(Velocity(-0.2, 0.0), 0.04, 0.1).linear_x == -0.2
 
 
 def test_slow_zone_scales():
-    out = gate(Velocity(0.3, 0.0), 0.45, 0.1)
+    out = gate(Velocity(0.3, 0.0), 0.15, 0.1)
     assert 0.0 < out.linear_x < 0.3
 
 

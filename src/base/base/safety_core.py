@@ -1,13 +1,14 @@
 """Pure safety logic, no ROS. Unit-tested.
 
-ERIC thresholds: hard stop < 0.30 m, slow < 0.60 m.
-Stale or missing sensor data means stop.
+Thresholds (tuned 2026-12-20: user wants the robot to move right
+up to objects): hard stop < 0.05 m, slow < 0.25 m. Turning and
+reverse always pass; stale or missing sensor data means stop.
 """
 import math
 from dataclasses import dataclass
 
-STOP_M = 0.30
-SLOW_M = 0.60
+STOP_M = 0.05
+SLOW_M = 0.25
 MAX_SENSOR_AGE_S = 0.5
 
 

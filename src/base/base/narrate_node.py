@@ -2,7 +2,9 @@
 
  in  person_detection  std_msgs/String JSON detections (oak_node)
  in  cmd_vel_safe      geometry_msgs/Twist, travel integrator
- in  nearest_obstacle_m std_msgs/Float32 LiDAR hazard
+ in  /scan             sensor_msgs/LaserScan, front-arc obstacle
+                       distance (overall nearest would warn about
+                       things behind the robot)
  in  /oak/cliff        std_msgs/Bool drop hazard
 out  say               std_msgs/String spoken sentence
                        (speech_node speaks it)
@@ -16,12 +18,14 @@ for the distance gate. Nothing here drives; `say` only.
 import time
 
 from .narrate_core import NarrateParams, Narrator
+from .safety_core import nearest_in_front_arc
 
 try:
     import rclpy
     from rclpy.node import Node
     from geometry_msgs.msg import Twist
-    from std_msgs.msg import Bool, Float32, String
+    from sensor_msgs.msg import LaserScan
+    from std_msgs.msg import Bool, String
 except ImportError:
     rclpy = None
 
@@ -41,8 +45,8 @@ if rclpy:
                                      self.on_detection, 10)
             self.create_subscription(Twist, "cmd_vel_safe",
                                      self.on_vel, 10)
-            self.create_subscription(Float32, "nearest_obstacle_m",
-                                     self.on_nearest, 10)
+            self.create_subscription(LaserScan, "/scan",
+                                     self.on_scan, 10)
             self.create_subscription(Bool, "/oak/cliff",
                                      self.on_cliff, 10)
             self.create_timer(0.2, self.tick)
@@ -53,8 +57,12 @@ if rclpy:
         def on_vel(self, msg):
             self.narrator.on_vel(msg.linear.x)
 
-        def on_nearest(self, msg):
-            self.narrator.on_nearest(msg.data)
+        def on_scan(self, msg):
+            nearest = nearest_in_front_arc(
+                msg.ranges, msg.angle_min, msg.angle_increment,
+                msg.range_min, msg.range_max)
+            if nearest is not None:
+                self.narrator.on_nearest(nearest)
 
         def on_cliff(self, msg):
             self.narrator.on_cliff(msg.data)

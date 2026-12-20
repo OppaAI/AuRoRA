@@ -312,6 +312,7 @@ class TestRunner:
 
 ROUTES = {"/": "index", "/tests": "tests", "/drive": "drive",
           "/face": "face", "/face.mjpg": "face_mjpg",
+          "/face.jpg": "face_jpg",
           "/camera.mjpg": "camera", "/api/status": "status",
           "/api/drive": "drive_cmd", "/api/stop": "stop",
           "/api/pantilt": "pantilt", "/api/look_around": "look",

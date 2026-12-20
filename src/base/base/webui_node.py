@@ -263,6 +263,20 @@ def make_handler(ui):
                     "src", ["oak"])[0])
             elif name == "face_mjpg":
                 self._mjpeg("face")
+            elif name == "face_jpg":
+                # Single frame; /face page polls this with a
+                # cache-busting query. Some browsers show only the
+                # first MJPEG frame in an <img> (static face), so
+                # polling is the reliable path; MJPEG stays for
+                # clients that stream it fine.
+                jpeg = ui.face_jpeg()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Content-Length", str(len(jpeg)))
+                self.send_header("Cache-Control",
+                                 "no-store, no-cache, must-revalidate")
+                self.end_headers()
+                self.wfile.write(jpeg)
             else:
                 self._send(404, {"error": "not found"})
 
@@ -271,6 +285,9 @@ def make_handler(ui):
             self.send_header(
                 "Content-Type",
                 "multipart/x-mixed-replace; boundary=frame")
+            self.send_header("Cache-Control",
+                             "no-store, no-cache, must-revalidate")
+            self.send_header("X-Accel-Buffering", "no")
             self.end_headers()
             try:
                 while True:
@@ -281,6 +298,7 @@ def make_handler(ui):
                         b"Content-Length: " +
                         str(len(jpeg)).encode() + b"\r\n\r\n" +
                         jpeg + b"\r\n")
+                    self.wfile.flush()
                     time.sleep(0.2)
             except (BrokenPipeError, ConnectionResetError):
                 pass

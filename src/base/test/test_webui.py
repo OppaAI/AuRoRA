@@ -83,12 +83,13 @@ def test_routes_and_pages_offline():
     assert route("/drive") == "drive"
     assert route("/face") == "face"
     assert route("/face.mjpg") == "face_mjpg"
+    assert route("/face.jpg") == "face_jpg"
     assert route("/camera.mjpg?src=oak") == "camera"
     assert route("/nope") is None
     for page in PAGES.values():
         assert "http://" not in page and "https://" not in page
     assert "camera.mjpg" in PAGES["drive"]
-    assert "/face.mjpg" in PAGES["face"]
+    assert "/face.jpg" in PAGES["face"]
     assert "/face" in PAGES["index"]
 
 
@@ -138,3 +139,17 @@ def test_webui_face_state_in_status_json():
     ui.on_rms(0.2)
     assert ui.status_json()["face_state"] == "SPEAKING"
     assert ui.face_jpeg()[:2] == b"\xff\xd8"
+
+
+def test_face_frames_change_over_time():
+    # Static-face regression: renders at different times must differ
+    # (blink/gaze/bounce/expression rotation) even IDLE, no topics.
+    now = [1000.0]
+    face = FaceTracker(clock=lambda: now[0])
+    frames = set()
+    for dt in (0.0, 0.5, 1.5, 3.0, 6.5, 13.0):
+        now[0] = 1000.0 + dt
+        jpeg = face.render_jpeg()
+        assert jpeg[:2] == b"\xff\xd8"
+        frames.add(jpeg)
+    assert len(frames) >= 3

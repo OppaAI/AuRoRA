@@ -165,7 +165,7 @@ font-family:system-ui,sans-serif;font-size:13px}
 #back{position:fixed;right:10px;bottom:8px;color:#456;
 font-family:system-ui,sans-serif;font-size:13px;text-decoration:none}
 </style></head><body>
-<img id=face src="/face.mjpg" alt="AuRoRA face"
+<img id=face src="/face.jpg" alt="AuRoRA face"
 onclick="document.fullscreenElement?document.exitFullscreen():
 document.documentElement.requestFullscreen()">
 <div id=state></div><a id=back href=/>home</a>
@@ -173,6 +173,13 @@ document.documentElement.requestFullscreen()">
 async function refresh(){try{let s=await (await fetch('/api/status')).json();
 document.getElementById('state').textContent=s.face_state||''}catch(e){}}
 refresh();setInterval(refresh,1000);
+// Poll single frames: some browsers freeze MJPEG <img> on frame 1.
+const faceImg=document.getElementById('face');
+function nextFrame(){const pre=new Image();
+pre.onload=()=>{faceImg.src=pre.src;setTimeout(nextFrame,200)};
+pre.onerror=()=>setTimeout(nextFrame,1000);
+pre.src='/face.jpg?t='+Date.now()}
+nextFrame();
 </script></body></html>"""
 
 PAGES = {"index": INDEX, "tests": TESTS, "drive": DRIVE, "face": FACE}

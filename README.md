@@ -321,7 +321,7 @@ command variants, plus everything from earlier sections (servo,
 PS3 indices, speaker, Piper/Fish, YOLO blob, reasoner endpoint).
 Code + unit tests only until hwtest passes on hardware.
 
-## WebUI (tests + drive/chat/camera)
+## WebUI (face + tests + drive/chat/camera)
 
 Starts with `base.launch.py` (`webui:=false` to opt out), stdlib
 HTTP only, no Gradio/CDN. Open `http://<jetson-ip>:8088`
@@ -330,6 +330,11 @@ HTTP only, no Gradio/CDN. Open `http://<jetson-ip>:8088`
 **LAN only, no login in v1 — never port-forward this page.**
 Anyone on the LAN can drive the robot from it.
 
+- `/face` — full-screen robot face in the browser (MJPEG
+  `/face.mjpg`, click/tap for fullscreen): same PIL renderer,
+  92 expressions, blink/gaze and `audio_rms` volume lips as the
+  LCD, driven by the same state topics. Works with the LCD panel
+  dead/absent; `display_node` still drives the panel if it revives.
 - `/tests` — one card per hwtest step (same list/actions/report as
   terminal `hwtest`): Run, live output, Pass/Fail/Skip + note,
   download `hwtest-report-<date>.md`. Bench step needs the

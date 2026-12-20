@@ -1,4 +1,9 @@
-"""AuRoRA WebUI: tests page + drive/chat/camera page.
+"""AuRoRA WebUI: face page + tests page + drive/chat/camera page.
+
+/face is the robot face in the browser (same PIL renderer, state
+topics and volume lips as the LCD display_node, MJPEG /face.mjpg),
+so the face survives a dead/absent LCD panel. display_node itself
+is untouched and still drives the panel when it works.
 
 Stdlib http.server only, no Gradio/CDN. LAN ONLY, no auth in v1 —
 never port-forward. Drive publishes cmd_vel_raw ONLY (safety gate
@@ -23,8 +28,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from .webui_core import (PLACEHOLDER_JPEG, ChatLog, DriveDeadman,
-                         LiveLogWriter, TestRunner, chat_context,
-                         drive_command, route)
+                         FaceTracker, LiveLogWriter, TestRunner,
+                         chat_context, drive_command, route)
 from .webui_pages import PAGES
 
 try:
@@ -79,10 +84,27 @@ class WebUi:
                        "find_master_state": "unknown", "speaking": False}
         self.frames = {"oak": None, "pantilt": None}   # jpeg bytes
         self._frame_pub_at = 0.0
+        self.face = FaceTracker()
 
     # --- inbound ROS state ---
     def on_status(self, key, value):
         self.status[key] = value
+        self.face.on_status(key, value)
+
+    def on_rms(self, level):
+        self.face.on_rms(level)
+
+    def on_person(self, text):
+        self.face.on_person(text)
+
+    def on_cmd_vel(self, linear, angular):
+        self.face.on_cmd_vel(linear, angular)
+
+    def on_thinking(self):
+        self.face.on_thinking()
+
+    def face_jpeg(self):
+        return self.face.render_jpeg() or PLACEHOLDER_JPEG
 
     def on_frame(self, source, jpeg):
         if jpeg:
@@ -95,6 +117,7 @@ class WebUi:
 
     def on_heard(self, text):
         self.chat.add("heard", text)
+        self.face.on_heard(text)
 
     def on_suggestion(self, data):
         try:
@@ -105,10 +128,12 @@ class WebUi:
         if sug.get("action") == "chat":
             text = sug.get("reply") or ""
             if not text and sug.get("reason"):
+                self.face.on_reply("")
                 self.chat.add("robot", f"({sug['reason']})")
                 return
         elif sug.get("action") == "describe":
             text = sug.get("description") or ""
+        self.face.on_reply(text)
         if text:
             self.chat.add("robot", text)
             self.publish("say", text)
@@ -151,6 +176,7 @@ class WebUi:
 
     def status_json(self):
         out = dict(self.status)
+        out["face_state"] = self.face.state_label()
         out["camera"] = {k: bool(v) for k, v in self.frames.items()}
         out["chat"] = self.chat.list()
         return out
@@ -235,6 +261,8 @@ def make_handler(ui):
             elif name == "camera":
                 self._mjpeg(parse_qs(parsed.query).get(
                     "src", ["oak"])[0])
+            elif name == "face_mjpg":
+                self._mjpeg("face")
             else:
                 self._send(404, {"error": "not found"})
 
@@ -246,7 +274,8 @@ def make_handler(ui):
             self.end_headers()
             try:
                 while True:
-                    jpeg = ui.frames.get(source) or PLACEHOLDER_JPEG
+                    jpeg = ui.face_jpeg() if source == "face" else \
+                        ui.frames.get(source) or PLACEHOLDER_JPEG
                     self.wfile.write(
                         b"--frame\r\nContent-Type: image/jpeg\r\n"
                         b"Content-Length: " +
@@ -346,6 +375,23 @@ if rclpy:
             self.create_subscription(
                 String, "reasoner_suggestion",
                 lambda m: self.ui.on_suggestion(m.data), 10)
+            # Face-only state, same topics display_node uses.
+            self.create_subscription(
+                Float32, "audio_rms",
+                lambda m: self.ui.on_rms(m.data), 10)
+            self.create_subscription(
+                String, "person_detection",
+                lambda m: self.ui.on_person(m.data), 10)
+            self.create_subscription(
+                Twist, "cmd_vel_safe",
+                lambda m: self.ui.on_cmd_vel(m.linear.x,
+                                             m.angular.z), 10)
+            self.create_subscription(
+                String, "reasoner_context",
+                lambda m: self.ui.on_thinking(), 10)
+            self.create_subscription(
+                String, "heard",
+                lambda m: self.ui.face.on_heard(m.data), 10)
             for source, param in (("oak", "oak_image_topic"),
                                   ("pantilt", "pantilt_image_topic")):
                 topic = self.get_parameter(param).value

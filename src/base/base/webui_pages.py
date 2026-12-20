@@ -16,11 +16,14 @@ border-radius:10px}.cols{display:flex;flex-wrap:wrap;gap:14px}.cols>div{flex:1;m
 HEAD = ("<!doctype html><html><head><meta charset=utf-8>"
         "<meta name=viewport content='width=device-width,initial-scale=1'>"
         "<title>AuRoRA</title><style>" + CSS + "</style></head><body>"
-        "<header><b>AuRoRA</b> <a href=/>Home</a><a href=/tests>Tests</a>"
+        "<header><b>AuRoRA</b> <a href=/>Home</a><a href=/face>Face</a>"
+        "<a href=/tests>Tests</a>"
         "<a href=/drive>Drive + Chat</a></header><main>")
 FOOT = "</main></body></html>"
 
 INDEX = HEAD + """<h1>AuRoRA WebUI</h1>
+<div class=card><a href=/face><button>Face</button></a>
+Full-screen robot face (same expressions + volume lips as the LCD).</div>
 <div class=card><a href=/tests><button>Hardware tests</button></a>
 One card per test: run, watch output, pass/fail/skip, download report.</div>
 <div class=card><a href=/drive><button>Drive + Chat</button></a>
@@ -150,4 +153,26 @@ log.scrollTop=log.scrollHeight}
 refresh();setInterval(refresh,500);
 </script>""" + FOOT
 
-PAGES = {"index": INDEX, "tests": TESTS, "drive": DRIVE}
+# Standalone (no site header): black full-screen face for a phone /
+# tablet propped on the robot. Click/tap toggles browser fullscreen.
+FACE = """<!doctype html><html><head><meta charset=utf-8>
+<meta name=viewport content='width=device-width,initial-scale=1'>
+<title>AuRoRA face</title><style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+#face{width:100vw;height:100vh;object-fit:contain;display:block;cursor:pointer}
+#state{position:fixed;left:10px;bottom:8px;color:#456;
+font-family:system-ui,sans-serif;font-size:13px}
+#back{position:fixed;right:10px;bottom:8px;color:#456;
+font-family:system-ui,sans-serif;font-size:13px;text-decoration:none}
+</style></head><body>
+<img id=face src="/face.mjpg" alt="AuRoRA face"
+onclick="document.fullscreenElement?document.exitFullscreen():
+document.documentElement.requestFullscreen()">
+<div id=state></div><a id=back href=/>home</a>
+<script>
+async function refresh(){try{let s=await (await fetch('/api/status')).json();
+document.getElementById('state').textContent=s.face_state||''}catch(e){}}
+refresh();setInterval(refresh,1000);
+</script></body></html>"""
+
+PAGES = {"index": INDEX, "tests": TESTS, "drive": DRIVE, "face": FACE}

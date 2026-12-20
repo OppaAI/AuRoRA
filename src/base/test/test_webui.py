@@ -1,8 +1,9 @@
 import json
 
 from base.reasoner_core import validate_chat
-from base.webui_core import (ChatLog, DriveDeadman, TestRunner,
-                             chat_context, drive_command, route)
+from base.webui_core import (ChatLog, DriveDeadman, FaceTracker,
+                             TestRunner, chat_context, drive_command,
+                             route)
 from base.webui_node import WebUi
 from base.webui_pages import PAGES
 
@@ -80,8 +81,60 @@ def test_webui_actions_publish_safe_topics_only():
 def test_routes_and_pages_offline():
     assert route("/") == "index" and route("/tests") == "tests"
     assert route("/drive") == "drive"
+    assert route("/face") == "face"
+    assert route("/face.mjpg") == "face_mjpg"
     assert route("/camera.mjpg?src=oak") == "camera"
     assert route("/nope") is None
     for page in PAGES.values():
         assert "http://" not in page and "https://" not in page
     assert "camera.mjpg" in PAGES["drive"]
+    assert "/face.mjpg" in PAGES["face"]
+    assert "/face" in PAGES["index"]
+
+
+def test_face_tracker_state_mapping():
+    now = [100.0]
+    face = FaceTracker(clock=lambda: now[0])
+    assert face.state_label() == "IDLE"
+    face.on_status("nearest_obstacle_m", 0.3)
+    assert face.state_label() == "ALERT"
+    face.on_status("nearest_obstacle_m", 2.0)
+    face.on_person("master")
+    assert face.state_label() == "EXCITED"
+    face.on_person("none")
+    face.on_cmd_vel(0.2, 0.0)
+    assert face.state_label() == "MOVING"
+    face.on_cmd_vel(0.0, 0.0)
+    face.on_status("speaking", True)
+    assert face.state_label() == "SPEAKING"
+    face.on_status("speaking", False)
+    face.on_thinking()
+    assert face.state_label() == "THINKING"
+    face.on_reply("hi")
+    assert face.state_label() == "IDLE"
+
+
+def test_face_tracker_volume_lips_and_render():
+    now = [100.0]
+    face = FaceTracker(clock=lambda: now[0])
+    assert face.mouth_open() is None          # not speaking
+    face.on_status("speaking", True)
+    assert face.mouth_open() is None          # no level: fake flap
+    face.on_rms(0.3)
+    level = face.mouth_open()
+    assert level is not None and level > 0    # volume lips
+    now[0] += 1.0                             # RMS stale again
+    assert face.mouth_open() is None
+    jpeg = face.render_jpeg()
+    if jpeg is not None:                      # PIL present on robot
+        assert jpeg[:2] == b"\xff\xd8"        # JPEG magic
+        assert len(jpeg) > 1000
+
+
+def test_webui_face_state_in_status_json():
+    ui = WebUi()
+    assert ui.status_json()["face_state"] == "IDLE"
+    ui.on_status("speaking", True)
+    ui.on_rms(0.2)
+    assert ui.status_json()["face_state"] == "SPEAKING"
+    assert ui.face_jpeg()[:2] == b"\xff\xd8"
